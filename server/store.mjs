@@ -26,7 +26,9 @@ const memoryStore = {
 const blobStore = {
   async read(key) {
     const { get } = await import('@vercel/blob');
-    const entry = await get(`mahjong/${key}.json`, { access: 'private', useCache: false });
+    const entry = await get(`mahjong/${key}.json`, {
+      access: 'private', useCache: false, headers: { 'Accept-Encoding': 'identity' },
+    });
     if (!entry || entry.statusCode !== 200) return null;
     const data = await new Response(entry.stream).json();
     return { data, etag: entry.blob.etag };
@@ -35,7 +37,7 @@ const blobStore = {
     const { put, BlobPreconditionFailedError } = await import('@vercel/blob');
     try {
       await put(`mahjong/${key}.json`, JSON.stringify(data), {
-        access: 'private', contentType: 'application/json', addRandomSuffix: false, ttlDays: 1,
+        access: 'private', contentType: 'application/octet-stream', addRandomSuffix: false, ttlDays: 1,
         allowOverwrite: etag !== undefined, ifMatch: etag,
       });
       return true;
