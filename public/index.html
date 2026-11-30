@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1516">
+  <meta name="description" content="友達と招待リンクで遊べる、四人打ちのリーチ麻雀。東風戦・半荘とCPU補充に対応。">
+  <title>宵月麻雀</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <button class="brand" type="button" data-action="home" aria-label="宵月麻雀 ロビー">
+      <span class="brand-mark" aria-hidden="true">月</span><span>宵月麻雀<small>YOITSUKI MAHJONG</small></span>
+    </button>
+    <div class="header-actions">
+      <button class="quiet" type="button" data-action="sound" aria-pressed="false">音声 OFF</button>
+      <button class="quiet" type="button" data-action="help">遊び方</button>
+    </div>
+  </header>
+  <main id="app"></main>
+  <div id="notice" class="notice" aria-hidden="true" hidden></div>
+  <div id="announcement" class="visually-hidden" role="status"></div>
+  <dialog id="help" class="dialog" aria-labelledby="help-title">
+    <form method="dialog">
+      <div class="dialog-head"><h1 id="help-title">宵月麻雀の遊び方</h1><button class="quiet" type="submit" autofocus>閉じる</button></div>
+      <dl class="guide">
+        <dt>友達を招待</dt><dd>卓を作ってリンクを共有します。参加者は表示名を入力するだけで入室できます。</dd>
+        <dt>牌を捨てる</dt><dd>牌を選び「打牌」を押すか、同じ牌を続けて2回押します。リーチを選ぶと、宣言できる牌だけが選べます。</dd>
+        <dt>鳴く・和了する</dt><dd>チー、ポン、カン、ロン、ツモは選べる時に表示されます。見送る場合は「スキップ」を押します。</dd>
+        <dt>対局ルール</dt><dd>四人打ちリーチ麻雀。25,000点持ち、赤ドラ各1枚、喰いタン・ダブロンあり。通常の打牌は45秒、鳴きは12秒で自動進行します。</dd>
+      </dl>
+    </form>
+  </dialog>
+  <dialog id="leave" class="dialog" aria-labelledby="leave-title" aria-describedby="leave-description">
+    <form method="dialog">
+      <h1 id="leave-title">ロビーへ戻りますか？</h1>
+      <p id="leave-description">対局は続きます。同じタブから再入室できます。</p>
+      <div class="dialog-actions"><button type="submit" value="stay" class="secondary" autofocus>対局を続ける</button><button type="submit" value="leave" class="primary">ロビーへ戻る</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
