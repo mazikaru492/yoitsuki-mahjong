@@ -256,3 +256,68 @@ input::placeholder { color: #8a9b96; }
   box-shadow: inset 0 2px 5px #fffef8, inset -3px -5px 8px #9c895a55,
     0 10px 0 #c2b18c, 0 21px 0 #28604c, 0 25px 0 1px #14312a;
 }
+
+/* Subtle material layers connect the lobby, controls, and table. */
+body {
+  background:
+    radial-gradient(ellipse at 75% 0%, #293d34 0%, transparent 42%),
+    linear-gradient(145deg, #101f1d, #091413 70%);
+}
+.site-header {
+  background: linear-gradient(180deg, #21332e, #142420);
+  border-bottom-color: #526253;
+  box-shadow: 0 3px 12px #030d0a55, inset 0 -1px #a9ba8e1c;
+}
+.brand-mark {
+  background: linear-gradient(150deg, #354239, #172821);
+  box-shadow: inset 0 1px #f4d89c55, 0 2px 4px #030c0a88;
+}
+.entry-panel, .invite-card, .dialog, .result-panel {
+  background: linear-gradient(145deg, #263a32, #14241f 70%);
+  border-color: #71816a;
+  box-shadow: inset 0 1px #d4e0b530, 0 14px 32px #030c0a55;
+}
+.entry-tabs { border-bottom-color: #586958; }
+.tab { background: #101e1b; }
+.selected-tab { background: linear-gradient(180deg, #293b31, #1d3029); }
+.primary {
+  background: linear-gradient(180deg, #f2d6a0, #cfaa69);
+  box-shadow: inset 0 1px #fff1c5, 0 2px 4px #09130db3;
+}
+.primary:hover { background: linear-gradient(180deg, #ffe7b7, #dfbd7f); }
+.secondary {
+  background: linear-gradient(180deg, #3e5548, #263a31);
+  box-shadow: inset 0 1px #b9c9a42e, 0 2px 4px #07140f80;
+}
+.board {
+  border: 5px solid #344c3a;
+  background:
+    radial-gradient(ellipse at 45% 35%, #39725c, transparent 60%),
+    linear-gradient(140deg, #275b49, #10392f);
+  box-shadow: inset 0 0 0 1px #a6b28b, inset 0 0 0 5px #1c352b,
+    inset 0 0 48px 6px #061e18b3, 0 12px 25px #030d0a80;
+}
+.board::before {
+  opacity: .5;
+  background-image:
+    repeating-linear-gradient(0deg, transparent 0 2px, #051c1512 2px 3px),
+    repeating-linear-gradient(90deg, transparent 0 2px, #e9f5db0d 2px 3px);
+}
+.player.active-player {
+  background: linear-gradient(145deg, #e3c48738, #c8aa6212);
+  box-shadow: inset 0 1px #ffe4a73d, 0 3px 9px #081f1770;
+}
+.center, .turn-controls {
+  background: linear-gradient(155deg, #193b30, #0c2822);
+  border-color: #9bb18b9c;
+  box-shadow: inset 0 1px #d8e5b728, 0 3px 8px #06181380;
+}
+.center { outline: 1px solid #12291f; outline-offset: 3px; }
+.lobby-seat {
+  background: linear-gradient(135deg, #263c31, #172922);
+  box-shadow: inset 0 1px #c8d8ad18;
+}
+.seat-icon {
+  background: linear-gradient(145deg, #475f4a, #213a2d);
+  box-shadow: inset 0 1px #d8e5b72e;
+}
