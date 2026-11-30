@@ -199,3 +199,60 @@ input::placeholder { color: #8a9b96; }
   .hand-area { justify-content: safe center; overflow-x: auto; padding-block: 9px 4px; }
   .my-tiles, .my-melds { flex: 0 0 auto; }
 }
+
+/* Layered faces and edges give tiles the weight of polished mahjong resin. */
+.tile:not(.back) {
+  background:
+    linear-gradient(135deg, #ffffff83, transparent 25%),
+    linear-gradient(175deg, #fffdf1 4%, #f8f1da 65%, #e5d6b3 100%);
+  border-color: #b8a985;
+  border-radius: 9%;
+  box-shadow:
+    inset 0 1px 1px #fffef6,
+    inset 1px 0 1px #fffdf0,
+    inset -1px -2px 2px #a895704d,
+    0 2px 0 #c3b38e,
+    0 3px 0 #849071,
+    0 4px 3px #071c1766;
+}
+.tile.aka:not(.back) {
+  box-shadow: inset 0 1px 1px #fffef6, inset -1px -2px 2px #a895704d,
+    0 2px 0 #c3b38e, 0 3px 0 #849071, 0 4px 3px #071c1766;
+}
+.tile .honor, .tile .man, .tile .bird {
+  text-shadow: 0 1px 0 #fff8e6, 0 -1px 0 #102f2929;
+}
+.tile .man b, .tile .honor { color: #183c36; }
+.tile .honor-6, .tile .bird { color: #287b50; }
+.tile .honor-7, .tile.aka .man b { color: #aa3029; }
+.tile .man i { color: #a8312a; }
+.circles i {
+  background: radial-gradient(circle, currentColor 0 24%, #f8edcf 27% 36%,
+    currentColor 40% 54%, #f9eed2 57% 65%, currentColor 69% 83%, transparent 86%);
+  filter: drop-shadow(0 1px 0 #fff9e5);
+}
+.bamboo i {
+  border-radius: 38%;
+  background: linear-gradient(90deg, #123a30 0%, currentColor 25%, #75a879 42%,
+    currentColor 57%, #123a30 100%);
+  box-shadow: inset 0 1px 0 #d5e1ae, 0 1px 0 #fff6d8;
+}
+.bamboo i.red {
+  background: linear-gradient(90deg, #70241f, #b64032 35%, #e9906a 48%, #922b26 75%, #63201d);
+}
+.tile.back {
+  background: linear-gradient(145deg, #87ac84 0%, #397660 18%, #205040 78%, #173c30 100%);
+  border-color: #a2b79a;
+  box-shadow: inset 0 1px 1px #d5e5c4, inset 0 -2px 2px #102d23aa, 0 3px 3px #081b175c;
+}
+.river .tile:not(.back) {
+  box-shadow: inset 0 1px 1px #fffef6, inset -1px -1px 1px #a895704d, 0 1px 2px #071c1766;
+}
+.river-slot.last-tile .tile {
+  outline: 1px solid #f2cc75;
+  box-shadow: inset 0 1px 1px #fffef6, 0 0 8px #f0cb7dab;
+}
+.art-tile .tile:not(.back) {
+  box-shadow: inset 0 2px 5px #fffef8, inset -3px -5px 8px #9c895a55,
+    0 10px 0 #c2b18c, 0 21px 0 #28604c, 0 25px 0 1px #14312a;
+}
