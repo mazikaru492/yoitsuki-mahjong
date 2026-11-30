@@ -183,10 +183,19 @@ async function copyInvite() {
     await navigator.clipboard.writeText(url.toString());
     toast('招待リンクをコピーしました。');
   } catch {
-    const input = root.querySelector('#invite-link');
+    prompt('招待リンクをコピーしてください。', url.toString());
+  }
+}
+
+async function copyCode() {
+  try {
+    await navigator.clipboard.writeText(room.code);
+    toast('卓コードをコピーしました。');
+  } catch {
+    const input = root.querySelector('#room-code');
     input?.focus();
     input?.select();
-    toast('表示されたリンクをコピーしてください。');
+    toast('表示された卓コードをコピーしてください。');
   }
 }
 
@@ -250,13 +259,12 @@ function home() {
 function waiting() {
   const occupied = room.players.filter(Boolean).length;
   const isHost = room.host === room.id;
-  const url = new URL('/', location.origin);
-  url.searchParams.set('room', room.code);
   return `<section class="waiting">
     <div class="waiting-title"><p class="eyebrow"><span></span> ${modeLabel(room.mode)}</p><h1>対局待ち</h1><p class="intro">${lastError || `${occupied} / 4 人が着席中`}</p></div>
     <div class="seat-list">${room.players.map((player, i) => `<div class="lobby-seat ${player ? 'occupied' : ''}"><span class="seat-icon">${player ? escape([...player.name][0]) : '・'}</span><span><b>${player ? escape(player.name) : '空席'}</b><small>${i === room.host ? '部屋主' : i === room.id ? 'あなた' : player ? '着席済み' : '参加待ち'}</small></span></div>`).join('')}</div>
-    <div class="invite-card"><label class="field" for="invite-link">招待リンク <strong class="room-code">${room.code}</strong></label>
-      <div class="invite-row"><input id="invite-link" readonly value="${escape(url.toString())}" aria-label="招待リンク"><button type="button" class="secondary" data-action="copy">コピー</button></div>
+    <div class="invite-card"><label class="field" for="room-code">卓コード</label>
+      <div class="invite-row"><input id="room-code" class="room-code" readonly value="${escape(room.code)}" aria-label="卓コード"><button type="button" class="secondary" data-action="copy-code">コピー</button></div>
+      <button type="button" class="quiet" data-action="copy">招待リンクをコピー</button>
     </div>
     <div class="waiting-actions"><button type="button" class="quiet" data-action="home">退室する</button>${isHost ? `<button type="button" class="primary" data-action="start" ${!room.cpuAllowed && occupied < 4 ? 'disabled' : ''}>対局開始</button>` : '<span class="dim">部屋主の開始操作を待っています</span>'}</div>
     ${room.cpuAllowed && occupied < 4 ? '<p class="dim waiting-note">対局開始時に空席へCPUが入ります。</p>' : ''}
@@ -408,6 +416,7 @@ document.addEventListener('click', event => {
       goHome(); break;
     case 'tab': preferences.tab = value; render(); break;
     case 'copy': copyInvite(); break;
+    case 'copy-code': copyCode(); break;
     case 'start': action('start'); break;
     case 'riichi': riichiMode = !riichiMode; selection = null; render(); break;
     case 'tile':
