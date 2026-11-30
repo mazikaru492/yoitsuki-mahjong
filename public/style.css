@@ -321,3 +321,235 @@ body {
   background: linear-gradient(145deg, #475f4a, #213a2d);
   box-shadow: inset 0 1px #d8e5b72e;
 }
+
+/* Keep the controls clear of the rounded corners, camera, and home indicator. */
+.dialog {
+  max-height: 90dvh;
+}
+.match-bar .match-tools { gap: 4px; }
+.match-tools .size-toggle[aria-pressed="true"] { color: var(--gold); }
+.large-tiles .hand-area {
+  justify-content: flex-start;
+  justify-content: safe center;
+  overflow-x: auto;
+  padding-block: 9px 5px;
+}
+.large-tiles .my-tiles, .large-tiles .my-melds { flex: 0 0 auto; }
+.large-tiles .my-tiles .tile { --tile-width: clamp(39px, 6vw, 62px); }
+.large-tiles .my-melds .tile { --tile-width: clamp(29px, 5vw, 48px); }
+
+@media (max-width: 620px) {
+  body { min-width: 0; }
+  .match {
+    padding-left: max(4px, env(safe-area-inset-left));
+    padding-right: max(4px, env(safe-area-inset-right));
+  }
+  .table-controls { container-type: inline-size; }
+  .hand-area {
+    justify-content: flex-start;
+    justify-content: safe center;
+    overflow-x: auto;
+    padding-block: 9px 5px;
+  }
+  .my-tiles, .my-melds { flex: 0 0 auto; }
+  .my-tiles .tile { --tile-width: clamp(26px, calc((100cqi - 31px) / 14), 38px); }
+  .hand-tile:disabled { opacity: .9; }
+  .match-bar > div { gap: 6px; }
+  .match-bar b, .match-tools button { white-space: nowrap; }
+}
+
+/* A phone's landscape viewport is wide but short, especially with browser chrome. */
+@media (orientation: landscape) and (max-height: 600px) {
+  .in-match {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+    min-height: 260px;
+  }
+  .site-header {
+    padding-top: env(safe-area-inset-top);
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+  .in-match .site-header {
+    height: auto;
+    min-height: 37px;
+  }
+  .in-match .brand { font-size: .86rem; gap: 6px; }
+  .in-match .brand-mark { width: 25px; height: 25px; font-size: .94rem; }
+  .in-match .brand small { display: none; }
+  .in-match .header-actions .quiet, .match-bar .quiet {
+    min-height: 34px;
+    padding: 3px 8px;
+    font-size: .79rem;
+  }
+  .lobby {
+    padding-top: 12px;
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+  }
+  .lobby .art { min-height: 0; }
+  .waiting {
+    padding-top: 14px;
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+  }
+  .waiting h1 { font-size: clamp(1.7rem, 7vh, 3rem); margin-block: 5px; }
+  .seat-list { margin-block: 10px; }
+  .in-match #app { min-height: 0; }
+  .match {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+    padding: 0 5px 4px;
+    padding-left: max(5px, env(safe-area-inset-left));
+    padding-right: max(5px, env(safe-area-inset-right));
+    padding-bottom: max(4px, env(safe-area-inset-bottom));
+  }
+  .match-bar { min-height: 32px; padding-inline: 5px; font-size: .82rem; }
+  .board {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(66px, .8fr) repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'left top . self right'
+      'left-river top-river middle self-river right-river'
+      'controls controls controls controls controls';
+    gap: 3px 5px;
+    min-height: 0;
+    padding: 5px 6px;
+    border-width: 3px;
+  }
+  .player {
+    align-self: start;
+    justify-self: stretch;
+    min-width: 0;
+    min-height: 0;
+    padding: 2px;
+  }
+  .player .seat-name { max-width: 100%; flex-wrap: nowrap; gap: 3px; font-size: .74rem; }
+  .player .wind { flex: 0 0 17px; width: 17px; height: 17px; font-size: .74rem; }
+  .player .seat-score { min-height: 0; margin-top: 2px; font-size: .76rem; }
+  .opponent-hand { margin-top: 2px; }
+  .opponent-hand i { width: clamp(2px, .42vw, 5px); height: 4px; }
+  .opponent-melds { margin-top: 3px; gap: 2px 3px; }
+  .opponent-melds .meld { gap: 1px; }
+  .opponent-melds .tile { --tile-width: clamp(8px, 1.38vw, 13px); }
+  .opponent-melds .called { margin-inline: 0; }
+  .rivers { display: contents; }
+  .river-left { grid-area: left-river; }
+  .river-top { grid-area: top-river; }
+  .river-self { grid-area: self-river; }
+  .river-right { grid-area: right-river; }
+  .river {
+    container-type: inline-size;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-self: stretch;
+    justify-self: center;
+    align-content: start;
+    gap: 2px;
+    width: 100%;
+    max-width: 154px;
+    min-height: 0;
+    padding: 3px 2px;
+    overflow: auto;
+    scrollbar-width: thin;
+    border-radius: 4px;
+    background: #0e302b6b;
+  }
+  .river-slot { min-width: 0; }
+  .river .tile {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1.31;
+    font-size: clamp(.46rem, 11cqi, 1.12rem);
+  }
+  .center {
+    align-self: center;
+    min-width: 0;
+    min-height: 0;
+    padding: 4px 2px;
+    outline-offset: 1px;
+  }
+  .round-name { font-size: clamp(1rem, 4.5vh, 1.5rem); }
+  .round-detail, .remaining { font-size: .66rem; }
+  .dora { flex-wrap: wrap; justify-content: center; min-height: 0; gap: 2px; }
+  .dora > span:first-child { font-size: .64rem; }
+  .dora .tile { --tile-width: 13px; }
+  .table-controls { container-type: inline-size; gap: 3px; }
+  .hand-area {
+    justify-content: flex-start;
+    justify-content: safe center;
+    min-height: 0;
+    gap: 6px;
+    padding: 8px 3px 5px;
+    overflow-x: auto;
+  }
+  .my-tiles, .my-melds { flex: 0 0 auto; gap: 2px; }
+  .my-tiles .tile {
+    --tile-width: clamp(26px, 5.7vw, 53px);
+    --tile-width: clamp(26px, min(6.4cqi, 13dvh), 53px);
+  }
+  .large-tiles .my-tiles .tile { --tile-width: clamp(38px, 15dvh, 60px); }
+  .hand-tile:disabled { opacity: .9; }
+  .my-melds .tile { --tile-width: clamp(17px, 4.4vw, 32px); }
+  .hand-tile.drawn { margin-left: 4px; }
+  .hand-tile:not(:disabled):hover, .hand-tile.chosen { transform: translateY(-5px); }
+  .turn-controls { min-height: 42px; padding: 2px 6px; }
+  .turn-hint { font-size: .78rem; }
+  .game-actions button { min-height: 38px; padding-inline: 8px; font-size: .82rem; }
+  .call-picker { max-height: 53vh; max-height: 53dvh; overflow: auto; }
+  .result-panel { inset-block-start: 3%; max-height: 94%; padding: 10px; }
+}
+
+@media (orientation: portrait) and (max-width: 620px) {
+  .in-match {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+    min-height: 510px;
+  }
+  .in-match .site-header {
+    height: auto;
+    min-height: 44px;
+    padding-top: env(safe-area-inset-top);
+  }
+  .in-match .brand small { display: none; }
+  .in-match #app { min-height: 0; }
+  .match {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+  }
+  .match-bar { min-height: 38px; }
+  .board { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+  .rivers {
+    min-height: 0;
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr) minmax(82px, 1.25fr) minmax(0, 1fr);
+  }
+  .river {
+    container-type: inline-size;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    width: 100%;
+    max-width: 128px;
+    max-height: 100%;
+    min-height: 0;
+    padding: 2px;
+    overflow: auto;
+    scrollbar-width: thin;
+    align-content: start;
+  }
+  .river-slot { min-width: 0; }
+  .river .tile {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1.31;
+    font-size: clamp(.42rem, 11cqi, .98rem);
+  }
+  .player { min-height: 34px; }
+  .turn-controls { flex-wrap: wrap; min-height: 42px; }
+  .game-actions { margin-inline-start: auto; }
+  .call-picker { max-height: 50vh; max-height: 50dvh; overflow: auto; }
+}

@@ -17,6 +17,7 @@ const preferences = {
   tab: codePattern.test(invite) ? 'join' : 'create',
   name: localStorage.getItem('yoitsuki-name') || '',
   sound: localStorage.getItem('yoitsuki-sound') === 'on',
+  largeTiles: localStorage.getItem('yoitsuki-large-tiles') === 'on',
   mode: 'east', cpu: true, code: codePattern.test(invite) ? invite : '',
 };
 let room = null;
@@ -30,7 +31,22 @@ let offset = 0;
 let poll;
 let noticeTimeout;
 let soundContext;
+let soundOutput;
 let sessionGeneration = 0;
+
+// Each note gives the pitch, start offset, length, volume and optional ending pitch.
+const sounds = {
+  enabled: [[523, 0, .08, .11], [784, .08, .18, .16]],
+  select: [[680, 0, .045, .1, 400]],
+  discard: [[375, 0, .085, .28, 145], [1140, .005, .04, .13, 510]],
+  deal: [[330, 0, .08, .13], [440, .075, .08, .14], [587, .15, .17, .18]],
+  turn: [[659, 0, .10, .09], [880, .08, .13, .12]],
+  call: [[392, 0, .11, .18], [587, .08, .19, .2]],
+  riichi: [[330, 0, .09, .16], [494, .08, .11, .18], [740, .16, .25, .22]],
+  win: [[523, 0, .14, .17], [659, .10, .14, .18], [784, .20, .16, .20], [1047, .30, .40, .25], [523, .30, .34, .12]],
+  draw: [[440, 0, .16, .15], [349, .12, .23, .15]],
+  finish: [[392, 0, .15, .17], [523, .12, .15, .18], [659, .24, .15, .19], [784, .36, .38, .22]],
+};
 
 function secret() {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -64,7 +80,7 @@ function setRoom(next) {
     selection = null;
     riichiMode = false;
     callPicker = null;
-    if (old?.game && next.game && next.game.last) playSound();
+    playGameSound(old?.game, next.game);
     if (next.game?.options.discard) announcement.textContent = 'あなたの手番です。';
     else if (next.game?.options.pass) announcement.textContent = '鳴き・和了を選択できます。';
     else if (next.game?.result) announcement.textContent = '局が終了しました。';
@@ -148,7 +164,6 @@ async function action(op, data = {}) {
     const next = await api(op, { phase: room.game?.phase, ...data });
     if (generation !== sessionGeneration) return;
     setRoom(next);
-    if (next.game && op === 'act') playSound();
     schedulePoll(400);
   } catch (error) {
     if (generation === sessionGeneration) toast(error.status ? error.message : '接続が途切れました。もう一度お試しください。');
@@ -205,19 +220,59 @@ function updateSound() {
   button.textContent = `音声 ${preferences.sound ? 'ON' : 'OFF'}`;
 }
 
-function playSound() {
+async function unlockSound() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!preferences.sound || !Audio) return;
+  try {
+    if (!soundContext) {
+      soundContext = new Audio();
+      soundOutput = soundContext.createGain();
+      soundOutput.connect(soundContext.destination);
+    }
+    soundOutput.gain.value = .75;
+    if (soundContext.state !== 'running') await soundContext.resume();
+  } catch { /* Audio is optional on devices that cannot start playback. */ }
+}
+
+function playSound(name, delay = 0) {
   if (!preferences.sound || !soundContext || soundContext.state !== 'running') return;
-  const osc = soundContext.createOscillator();
-  const volume = soundContext.createGain();
-  const now = soundContext.currentTime;
-  osc.type = 'triangle';
-  osc.frequency.setValueAtTime(310, now);
-  osc.frequency.exponentialRampToValueAtTime(135, now + 0.075);
-  volume.gain.setValueAtTime(0.085, now);
-  volume.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-  osc.connect(volume).connect(soundContext.destination);
-  osc.start(now);
-  osc.stop(now + 0.095);
+  const now = soundContext.currentTime + delay;
+  for (const [pitch, offset, length, volume, endPitch] of sounds[name]) {
+    const start = now + offset;
+    const oscillator = soundContext.createOscillator();
+    const envelope = soundContext.createGain();
+    oscillator.type = 'triangle';
+    oscillator.frequency.setValueAtTime(pitch, start);
+    if (endPitch) oscillator.frequency.exponentialRampToValueAtTime(endPitch, start + length);
+    envelope.gain.setValueAtTime(.001, start);
+    envelope.gain.exponentialRampToValueAtTime(volume, start + .006);
+    envelope.gain.exponentialRampToValueAtTime(.001, start + length);
+    oscillator.connect(envelope).connect(soundOutput);
+    oscillator.start(start);
+    oscillator.stop(start + length);
+    oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
+  }
+}
+
+function playGameSound(previous, game) {
+  if (!game) return;
+  if (game.finish) { playSound('finish'); return; }
+  if (game.result) { playSound(game.status === 'hule' ? 'win' : 'draw'); return; }
+  let cue;
+  if (!previous || previous.result || previous.round !== game.round ||
+      previous.handNumber !== game.handNumber || previous.honba !== game.honba) {
+    cue = 'deal';
+  } else if (game.seats.some((seat, i) => seat.riichi && !previous.seats[i].riichi)) {
+    cue = 'riichi';
+  } else if (game.seats.some((seat, i) => seat.melds.join(',') !== previous.seats[i].melds.join(','))) {
+    cue = 'call';
+  } else if (game.seats.some((seat, i) => seat.river.length > previous.seats[i].river.length)) {
+    cue = 'discard';
+  }
+  if (cue) playSound(cue);
+  if (game.options.discard && (!previous?.options.discard || previous.current !== game.current)) {
+    playSound('turn', cue ? .24 : 0);
+  }
 }
 
 function lobbyArt() {
@@ -337,7 +392,12 @@ function table() {
     [(game.wind + 2) % 4, 'top'], [(game.wind + 3) % 4, 'left'],
   ];
   return `<section class="match" aria-label="麻雀卓">
-    <div class="match-bar"><div><b>${modeLabel(room.mode)}</b><span>卓 ${room.code}</span></div><button type="button" class="quiet" data-action="home">ロビーへ</button></div>
+    <div class="match-bar"><div><b>${modeLabel(room.mode)}</b><span>卓 ${room.code}</span></div>
+      <div class="match-tools">
+        <button type="button" class="quiet size-toggle" data-action="tile-size" aria-pressed="${preferences.largeTiles}">牌を拡大</button>
+        <button type="button" class="quiet" data-action="home">ロビーへ</button>
+      </div>
+    </div>
     <div class="board">
       ${relative.map(([seat, position]) => opponent(game.seats[seat], position)).join('')}
       <div class="rivers">${relative.map(([seat, position]) => river(game.seats[seat], position)).join('')}
@@ -353,12 +413,21 @@ function table() {
 function render() {
   const focused = document.activeElement;
   const handScroll = root.querySelector('.hand-area')?.scrollLeft || 0;
+  const rivers = [...root.querySelectorAll('.river')].map(river => ({
+    top: river.scrollTop, count: river.childElementCount,
+  }));
   const focus = focused?.dataset.action && root.contains(focused)
     ? { action: focused.dataset.action, value: focused.dataset.value, index: focused.dataset.index } : null;
   document.body.classList.toggle('in-match', Boolean(room?.game));
+  document.body.classList.toggle('large-tiles', preferences.largeTiles);
   root.innerHTML = room?.game ? table() : room ? waiting() : home();
   const handArea = root.querySelector('.hand-area');
   if (handArea) handArea.scrollLeft = handScroll;
+  root.querySelectorAll('.river').forEach((river, i) => {
+    const old = rivers[i];
+    if (!old || river.childElementCount > old.count) river.scrollTop = river.scrollHeight;
+    else if (river.childElementCount === old.count) river.scrollTop = old.top;
+  });
   if (focus) {
     [...root.querySelectorAll('[data-action]')].find(el => el.dataset.action === focus.action && el.dataset.index === focus.index && el.dataset.value === focus.value)?.focus({ preventScroll: true });
   }
@@ -401,11 +470,16 @@ document.addEventListener('click', event => {
   if (type === 'sound') {
     preferences.sound = !preferences.sound;
     localStorage.setItem('yoitsuki-sound', preferences.sound ? 'on' : 'off');
-    if (preferences.sound && window.AudioContext) {
-      soundContext ||= new AudioContext();
-      soundContext.resume().then(playSound).catch(() => {});
-    }
+    if (preferences.sound) unlockSound().then(() => playSound('enabled'));
+    else if (soundOutput) soundOutput.gain.value = 0;
     updateSound();
+    return;
+  }
+  if (preferences.sound && soundContext?.state !== 'running') unlockSound();
+  if (type === 'tile-size') {
+    preferences.largeTiles = !preferences.largeTiles;
+    localStorage.setItem('yoitsuki-large-tiles', preferences.largeTiles ? 'on' : 'off');
+    render();
     return;
   }
   if (busy) return;
@@ -421,7 +495,7 @@ document.addEventListener('click', event => {
     case 'riichi': riichiMode = !riichiMode; selection = null; render(); break;
     case 'tile':
       if (selection?.index === Number(index)) action('act', { kind: riichiMode ? 'riichi' : 'discard', tile: value });
-      else { selection = { tile: value, index: Number(index) }; render(); }
+      else { selection = { tile: value, index: Number(index) }; playSound('select'); render(); }
       break;
     case 'discard':
       if (selection) action('act', { kind: riichiMode ? 'riichi' : 'discard', tile: selection.tile });
