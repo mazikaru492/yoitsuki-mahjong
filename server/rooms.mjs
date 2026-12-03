@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { advance, choices, publicGame, replyFor, restoreGame, startGame } from './engine.mjs';
+import { actionDeadline, advance, choices, publicGame, replyFor, restoreGame, startGame } from './engine.mjs';
 import { roomStore } from './store.mjs';
 
 const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -45,8 +45,9 @@ async function createRoom(store, body, token) {
   throw new RoomError(503, '卓を作成できませんでした。もう一度お試しください。');
 }
 
-function mutate(room, body, key, now) {
+function mutate(room, body, key, receivedAt, now) {
   let changed = false;
+  let actionStatus;
   let id = room.players.findIndex(player => player?.key === key);
   if (body.op === 'join' && id < 0) {
     if (room.game) throw new RoomError(409, 'この卓は対局中です。');
@@ -75,18 +76,25 @@ function mutate(room, body, key, now) {
   }
   if (room.game) {
     const game = restoreGame(room.game);
-    if (body.op === 'act' && game.phase === body.phase && now < room.deadline && !game._reply[id]) {
-      const reply = replyFor(choices(game, id), body);
-      if (!reply) throw new RoomError(422, 'その操作は現在選べません。');
-      game.reply(id, reply);
-      changed = true;
+    if (body.op === 'act') {
+      if (game.phase !== body.phase) actionStatus = 'stale';
+      else if (game._reply[id]) actionStatus = 'already-answered';
+      else if (receivedAt >= actionDeadline(room)) actionStatus = 'expired';
+      else {
+        const reply = replyFor(choices(game, id), body);
+        if (!reply) throw new RoomError(422, 'その操作は現在選べません。');
+        game.reply(id, reply);
+        changed = true;
+        actionStatus = 'accepted';
+      }
     }
     changed = advance(room, now) || changed;
   } else if (body.op === 'act') throw new RoomError(409, '対局開始をお待ちください。');
-  return { id, changed };
+  return { id, changed, actionStatus };
 }
 
 export async function dispatch(body, store = roomStore()) {
+  const receivedAt = Date.now();
   if (!body || !['create', 'join', 'sync', 'start', 'act', 'leave'].includes(body.op) || typeof body.token !== 'string' || !validToken.test(body.token)) {
     throw new RoomError(400, 'リクエストを確認してください。');
   }
@@ -97,12 +105,14 @@ export async function dispatch(body, store = roomStore()) {
     const snapshot = await store.read(body.code);
     if (!snapshot || snapshot.data.closed) throw new RoomError(404, '卓が見つかりません。招待リンクを確認してください。');
     const room = snapshot.data;
-    const { id, changed, left } = mutate(room, body, key, Date.now());
+    const { id, changed, left, actionStatus } = mutate(room, body, key, receivedAt, Date.now());
     if (changed) {
       room.version++;
       if (!await store.write(body.code, room, snapshot.etag)) continue;
     }
-    return left ? { left: true } : roomView(room, id);
+    if (left) return { left: true };
+    const view = roomView(room, id);
+    return actionStatus ? { ...view, actionStatus } : view;
   }
   throw new RoomError(503, '卓を更新しています。少し待ってからお試しください。');
 }

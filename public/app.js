@@ -7,6 +7,12 @@ const help = document.querySelector('#help');
 const leave = document.querySelector('#leave');
 const winds = ['東', '南', '西', '北'];
 const labels = { chi: 'チー', pon: 'ポン', kan: 'カン', ron: 'ロン', tsumo: 'ツモ', abort: '九種九牌', pass: 'スキップ' };
+const ronReasons = {
+  'own-discard': 'フリテン（待ち牌を自分で捨てています）',
+  temporary: '同巡フリテン（この巡にアガリ牌を見逃しました）',
+  'riichi-pass': 'リーチ後フリテン（アガリ牌を見逃しました）',
+  'no-yaku': '役なし（ロンには役が必要です）',
+};
 const modeLabel = mode => mode === 'east' ? '東風戦' : '半荘戦';
 const number = new Intl.NumberFormat('ja-JP');
 const escape = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -81,13 +87,20 @@ function setRoom(next) {
     riichiMode = false;
     callPicker = null;
     playGameSound(old?.game, next.game);
-    if (next.game?.options.discard) announcement.textContent = 'あなたの手番です。';
+    if (next.game?.options.ron) announcement.textContent = 'ロンできます。';
+    else if (next.game?.ronBlock) announcement.textContent = ronReasons[next.game.ronBlock];
+    else if (next.game?.options.discard) announcement.textContent = 'あなたの手番です。';
     else if (next.game?.options.pass) announcement.textContent = '鳴き・和了を選択できます。';
     else if (next.game?.result) announcement.textContent = '局が終了しました。';
     else if (next.game?.finish) announcement.textContent = '対局が終了しました。';
     else announcement.textContent = '';
   }
-  if (old?.version !== next.version || lastError) {
+  // Other players' replies can change the version without changing this player's controls.
+  // Keep those buttons in place so a poll cannot replace one mid-tap.
+  const sameControls = old?.game && next.game && old.game.phase === next.game.phase
+    && old.game.ronBlock === next.game.ronBlock
+    && JSON.stringify(old.game.options) === JSON.stringify(next.game.options);
+  if ((old?.version !== next.version && !sameControls) || lastError) {
     lastError = '';
     render();
   }
@@ -160,13 +173,23 @@ async function action(op, data = {}) {
   if (busy || !room) return;
   busy = true;
   const generation = sessionGeneration;
+  const phase = room.game?.phase;
   try {
-    const next = await api(op, { phase: room.game?.phase, ...data });
+    const next = await api(op, { phase, ...data });
     if (generation !== sessionGeneration) return;
     setRoom(next);
+    if (data.kind === 'ron' && next.actionStatus === 'accepted' && next.game?.phase === phase) {
+      toast('ロンを受け付けました。他家の応答を待っています。');
+    }
+    if (next.actionStatus === 'expired') toast('操作の受付時間が過ぎました。');
+    if (next.actionStatus === 'stale') toast('局面が進んだため、この操作の受付は終了しました。');
+    if (next.actionStatus === 'already-answered') toast('この局面の操作は送信済みです。');
     schedulePoll(400);
   } catch (error) {
-    if (generation === sessionGeneration) toast(error.status ? error.message : '接続が途切れました。もう一度お試しください。');
+    if (generation === sessionGeneration) {
+      toast(error.status ? error.message : '接続が途切れました。卓の状態を確認しています。');
+      schedulePoll(0);
+    }
   } finally {
     if (generation === sessionGeneration) busy = false;
   }
@@ -359,12 +382,21 @@ function personalHand(game) {
 function controls(game) {
   const opts = game.options;
   const choose = ['tsumo', 'ron', 'kan', 'pon', 'chi', 'abort', 'pass'].filter(kind => opts[kind]);
-  const actions = choose.map(kind => `<button type="button" class="${['ron', 'tsumo'].includes(kind) ? 'primary' : kind === 'pass' ? 'quiet' : 'secondary'}" data-action="choice" data-value="${kind}">${labels[kind]}</button>`).join('');
+  const actions = choose.map(kind => {
+    const label = kind === 'pass' && opts.ron ? 'ロン見逃し' : labels[kind];
+    return `<button type="button" class="${['ron', 'tsumo'].includes(kind) ? 'primary' : kind === 'pass' ? 'quiet' : 'secondary'}" data-action="choice" data-value="${kind}">${label}</button>`;
+  }).join('');
   const riichi = opts.riichi ? `<button type="button" class="secondary ${riichiMode ? 'engaged' : ''}" data-action="riichi" aria-pressed="${riichiMode}">${riichiMode ? 'リーチ取消' : 'リーチ'}</button>` : '';
   const discard = opts.discard ? `<button type="button" class="primary" data-action="discard" ${selection ? '' : 'disabled'}>${riichiMode ? 'リーチ宣言' : '打牌'}</button>` : '';
-  const hint = riichiMode ? 'リーチ宣言牌を選択' : opts.discard ? '捨てる牌を選択' : opts.pass ? '鳴き・和了を選択' : lastError || '進行を待っています';
-  const picker = callPicker ? `<div class="call-picker"><strong>${labels[callPicker]}する組み合わせ</strong>${opts[callPicker].map(code => `<button class="secondary" type="button" data-action="meld" data-value="${code}">${meld(code)}</button>`).join('')}<button type="button" class="quiet" data-action="close-picker">戻る</button></div>` : '';
-  return `<div class="turn-controls"><div class="turn-hint"><span class="signal ${opts.discard || opts.pass ? 'ready' : ''}"></span>${hint}${opts.discard || opts.pass ? '<span id="countdown" class="countdown"></span>' : ''}</div><div class="game-actions">${riichi}${actions}${discard}</div>${picker}</div>`;
+  let hint = lastError || '進行を待っています';
+  if (riichiMode) hint = 'リーチ宣言牌を選択';
+  else if (opts.discard) hint = '捨てる牌を選択';
+  else if (opts.ron) hint = 'ロンできます';
+  else if (opts.pass) hint = '鳴き・和了を選択';
+  const reason = ronReasons[game.ronBlock];
+  const meldChoices = opts[callPicker];
+  const picker = Array.isArray(meldChoices) ? `<div class="call-picker"><strong>${labels[callPicker]}する組み合わせ</strong>${meldChoices.map(code => `<button class="secondary" type="button" data-action="meld" data-value="${code}">${meld(code)}</button>`).join('')}<button type="button" class="quiet" data-action="close-picker">戻る</button></div>` : '';
+  return `<div class="turn-controls"><div class="turn-info"><div class="turn-hint"><span class="signal ${opts.discard || opts.pass ? 'ready' : ''}"></span>${hint}${opts.discard || opts.pass ? '<span id="countdown" class="countdown"></span>' : ''}</div>${reason ? `<p class="ron-reason">${reason}</p>` : ''}</div><div class="game-actions">${riichi}${actions}${discard}</div>${picker}</div>`;
 }
 
 function resultPanel(game) {

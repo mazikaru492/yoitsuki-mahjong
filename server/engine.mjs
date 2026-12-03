@@ -5,6 +5,8 @@ const { Game, Shan, Shoupai, He, Util, rule } = Majiang;
 const seats = [0, 1, 2, 3];
 const active = new Set(['zimo', 'gangzimo', 'fulou']);
 const results = new Set(['hule', 'pingju']);
+const reactions = new Set(['dapai', 'gang']);
+const reactionGrace = 1500;
 
 class RoomGame extends Game {
   call_players(status) {
@@ -16,6 +18,7 @@ class RoomGame extends Game {
   notify_players() {}
 
   qipai() {
+    this._ronBlocks = [];
     const wall = new Shan(this._rule);
     const tiles = wall._pai;
     for (let i = tiles.length - 1; i > 0; i--) {
@@ -26,6 +29,39 @@ class RoomGame extends Game {
     wall._fubaopai = this._rule['裏ドラあり'] ? [tiles[9]] : null;
     super.qipai(wall);
   }
+
+  reply_dapai() {
+    this._ronBlocks = seats.map(wind => ronBlock(this, wind));
+    super.reply_dapai();
+  }
+
+  reply_gang() {
+    this._ronBlocks = seats.map(wind => ronBlock(this, wind));
+    if (!concealedKan(this) && this._rule['最大同時和了数'] === 2) {
+      const winners = seats.filter(wind => wind !== this.model.lunban
+        && this.get_reply(wind).hule && this.allow_hule(wind));
+      if (winners.length === 3) {
+        const hands = this.model.shoupai.map((hand, wind) => winners.includes(wind) ? hand.toString() : '');
+        return this.pingju('三家和', hands);
+      }
+    }
+    super.reply_gang();
+  }
+}
+
+function concealedKan(game) {
+  return game._status === 'gang' && /^[mpsz]\d{4}$/.test(game._gang);
+}
+
+function ronBlock(game, wind) {
+  const { lunban, shoupai, he } = game.model;
+  if (!reactions.has(game._status) || wind === lunban || concealedKan(game)) return null;
+  const hand = shoupai[wind];
+  const tile = game._status === 'gang' ? game._gang[0] + game._gang.at(-1) : game._dapai.slice(0, 2);
+  if (Util.xiangting(hand.clone().zimo(tile)) !== -1 || game.allow_hule(wind)) return null;
+  if (Util.tingpai(hand).some(wait => he[wind].find(wait))) return 'own-discard';
+  if (!game._neng_rong[wind]) return hand.lizhi ? 'riichi-pass' : 'temporary';
+  return 'no-yaku';
 }
 
 export function restoreGame(state) {
@@ -61,8 +97,7 @@ export function choices(game, id) {
     if (kan.length) options.kan = kan;
     return options;
   }
-  if ((status !== 'dapai' && status !== 'gang') || id === player_id[lunban]) return {};
-  if (status === 'gang' && /^[mpsz]\d{4}$/.test(game._gang)) return {};
+  if (!reactions.has(status) || id === player_id[lunban] || concealedKan(game)) return {};
   const wind = player_id.indexOf(id);
   const calls = {};
   if (game.allow_hule(wind)) calls.ron = true;
@@ -137,6 +172,10 @@ function normalize(tile) {
   return tile[0] + (tile[1] === '0' ? '5' : tile[1]);
 }
 
+export function actionDeadline(room) {
+  return room.deadline + (reactions.has(room.game._status) ? reactionGrace : 0);
+}
+
 export function advance(room, now) {
   const game = room.game;
   let dirty = false;
@@ -149,7 +188,7 @@ export function advance(room, now) {
         game.reply(id, {});
       } else if (room.players[id].cpu && now >= room.phaseAt + 620) {
         game.reply(id, cpuReply(game, id, options));
-      } else if (now >= room.deadline) {
+      } else if (now >= actionDeadline(room)) {
         const tile = options.discard?.at(-1);
         game.reply(id, tile ? { dapai: tile } : {});
       } else continue;
@@ -194,6 +233,7 @@ export function publicGame(game, id) {
     scores: defen, remaining: shan.paishu, dora: shan.baopai, last,
     call: lastCall?.fulou || lastCall?.gang || null,
     hand: handTiles(shoupai[wind]), options: choices(game, id),
+    ronBlock: reactions.has(status) ? ronBlock(game, wind) : active.has(status) ? game._ronBlocks?.[wind] ?? null : null,
     seats: seats.map(l => ({
       wind: l, id: player_id[l], river: [...he[l]._pai], riichi: Boolean(game._lizhi[l]),
       melds: shoupai[l]._fulou.map(meld => (/^[mpsz]\d{4}$/.test(meld) && l !== wind ? meld[0] + meld.slice(2, 4).padStart(3, '_').padEnd(4, '_') : meld)),

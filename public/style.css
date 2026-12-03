@@ -327,6 +327,8 @@ body {
   max-height: 90dvh;
 }
 .match-bar .match-tools { gap: 4px; }
+.turn-info { min-width: 0; }
+.ron-reason { color: #f0d59e; font-size: .75rem; margin-top: 3px; }
 .match-tools .size-toggle[aria-pressed="true"] { color: var(--gold); }
 .large-tiles .hand-area {
   justify-content: flex-start;
