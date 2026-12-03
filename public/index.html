@@ -27,11 +27,18 @@
       <div class="dialog-head"><h1 id="help-title">宵月麻雀の遊び方</h1><button class="quiet" type="submit" autofocus>閉じる</button></div>
       <dl class="guide">
         <dt>友達を招待</dt><dd>卓を作ってリンクを共有します。参加者は表示名を入力するだけで入室できます。</dd>
-        <dt>牌を捨てる</dt><dd>牌を選び「打牌」を押すか、同じ牌を続けて2回押します。リーチを選ぶと、宣言できる牌だけが選べます。</dd>
-        <dt>鳴く・和了する</dt><dd>チー、ポン、カン、ロン、ツモは選べる時に表示されます。見送る場合は「スキップ」を押します。</dd>
+        <dt>牌を捨てる</dt><dd>手牌をタップして選び、「打牌」で確定します。「リーチ」を押すと宣言できる牌を選べます。</dd>
+        <dt>鳴く・和了する</dt><dd>選べる操作が画面下に表示されます。ロンできるときは、対象の牌と「ロン」が強調されます。「ロン見逃し」を選ぶとフリテンになります。</dd>
+        <dt>捨て牌と点数差</dt><dd>卓中央の「捨て牌・点差」を押すと、4人分をまとめて確認できます。</dd>
         <dt>対局ルール</dt><dd>四人打ちリーチ麻雀。25,000点持ち、赤ドラ各1枚、喰いタン・ダブロンあり。通常の打牌は45秒、鳴きは12秒で自動進行します。</dd>
       </dl>
     </form>
+  </dialog>
+  <dialog id="table-detail" class="dialog table-detail" aria-labelledby="table-detail-title">
+    <form method="dialog" class="dialog-head">
+      <h1 id="table-detail-title">捨て牌と点数差</h1><button class="quiet" type="submit" autofocus>閉じる</button>
+    </form>
+    <div class="table-detail-body"></div>
   </dialog>
   <dialog id="leave" class="dialog" aria-labelledby="leave-title" aria-describedby="leave-description">
     <form method="dialog">

@@ -5,6 +5,8 @@ const notice = document.querySelector('#notice');
 const announcement = document.querySelector('#announcement');
 const help = document.querySelector('#help');
 const leave = document.querySelector('#leave');
+const tableDetail = document.querySelector('#table-detail');
+const tableDetailBody = tableDetail.querySelector('.table-detail-body');
 const winds = ['東', '南', '西', '北'];
 const labels = { chi: 'チー', pon: 'ポン', kan: 'カン', ron: 'ロン', tsumo: 'ツモ', abort: '九種九牌', pass: 'スキップ' };
 const ronReasons = {
@@ -31,9 +33,11 @@ let token = null;
 let selection = null;
 let riichiMode = false;
 let callPicker = null;
+let otherCallsOpen = false;
 let busy = false;
 let lastError = '';
-let offset = 0;
+let localDeadline = 0;
+let handGesture;
 let poll;
 let noticeTimeout;
 let soundContext;
@@ -81,13 +85,22 @@ function setRoom(next) {
   const old = room;
   if (old && next.version < old.version) return;
   room = next;
-  offset = next.serverTime - Date.now();
+  localDeadline = next.deadline == null ? 0 : performance.now() + next.deadline - next.serverTime;
   if (old?.game?.phase !== next.game?.phase) {
     selection = null;
     riichiMode = false;
     callPicker = null;
+    otherCallsOpen = false;
+    if (tableDetail.open && (next.game?.result || next.game?.finish)) tableDetail.close('');
     playGameSound(old?.game, next.game);
-    if (next.game?.options.ron) announcement.textContent = 'ロンできます。';
+    if (next.game?.options.ron) {
+      notice.hidden = true;
+      for (const dialog of [tableDetail, help, leave]) {
+        if (dialog.open) dialog.close('');
+      }
+      const offer = ronOffer(next.game);
+      announcement.textContent = offer ? `${tileName(offer.code)}でロンできます。` : 'ロンできます。';
+    }
     else if (next.game?.ronBlock) announcement.textContent = ronReasons[next.game.ronBlock];
     else if (next.game?.options.discard) announcement.textContent = 'あなたの手番です。';
     else if (next.game?.options.pass) announcement.textContent = '鳴き・和了を選択できます。';
@@ -196,6 +209,7 @@ async function action(op, data = {}) {
 }
 
 async function goHome() {
+  if (tableDetail.open) tableDetail.close();
   if (room && !room.game) {
     try { await api('leave'); } catch { /* The lobby seat also expires automatically. */ }
     sessionStorage.removeItem(`yoitsuki-${room.code}`);
@@ -351,20 +365,46 @@ function waiting() {
 
 function opponent(seat, position) {
   const player = room.players[seat.id];
-  return `<div class="player player-${position} ${room.game.current === seat.id ? 'active-player' : ''}">
+  const current = room.game.current === seat.id && !room.game.result && !room.game.finish;
+  return `<div class="player player-${position} ${current ? 'active-player' : ''}">
     <div class="seat-name"><span class="wind ${seat.wind === 0 ? 'east-wind' : ''}">${winds[seat.wind]}</span><span class="player-name">${escape(player.name)}</span>${seat.id === room.id ? '<small>自分</small>' : player.cpu ? '<small>CPU</small>' : ''}</div>
-    <div class="seat-score">${number.format(room.game.scores[seat.id])}${seat.riichi ? '<span class="riichi-stick" title="リーチ" aria-label="リーチ"></span>' : ''}</div>
+    <div class="seat-score">${number.format(room.game.scores[seat.id])}${seat.riichi ? '<span class="riichi-state">立直</span>' : ''}</div>
     ${position !== 'self' ? `<div class="opponent-hand" aria-label="手牌${seat.count}枚">${'<i></i>'.repeat(seat.count)}</div>` : ''}
     ${position !== 'self' && seat.melds.length ? `<div class="opponent-melds">${seat.melds.map(meld).join('')}</div>` : ''}
   </div>`;
 }
 
-function river(seat, position) {
+function riverTiles(seat) {
   const { last } = room.game;
-  return `<div class="river river-${position}" aria-label="${winds[seat.wind]}家の捨て牌">${seat.river.map((code, i) => {
+  return seat.river.map((code, i) => {
     const classes = [code.includes('*') ? 'declared' : '', /[+=-]$/.test(code) ? 'taken' : '', last?.l === seat.wind && i === seat.river.length - 1 ? 'last-tile' : ''];
     return `<span class="river-slot ${classes.join(' ')}">${tile(code.slice(0, 2))}</span>`;
-  }).join('')}</div>`;
+  }).join('');
+}
+
+function river(seat, position) {
+  return `<div class="river river-${position}" aria-label="${winds[seat.wind]}家の捨て牌">${riverTiles(seat)}</div>`;
+}
+
+function updateTableDetail() {
+  const game = room?.game;
+  if (!game) return;
+  const scroll = tableDetailBody.scrollTop;
+  // Use the settled totals on result screens and current totals while playing.
+  const scores = game.result?.scoresAfter ?? game.scores;
+  const summary = `<p class="detail-summary">卓 ${room.code}・${winds[game.round]}${game.handNumber}局・${game.honba}本場・供託${game.sticks}・山${game.remaining}枚</p>`;
+  tableDetailBody.innerHTML = summary + game.seats.map(seat => {
+    const player = room.players[seat.id];
+    const diff = scores[seat.id] - scores[room.id];
+    const score = `${number.format(scores[seat.id])}点`;
+    const difference = seat.id === room.id ? '自分' : `自分比 ${diff > 0 ? '+' : ''}${number.format(diff)}`;
+    return `<section class="detail-seat" aria-label="${winds[seat.wind]}家">
+      <h2>${winds[seat.wind]} ${escape(player.name)}${seat.riichi ? '<span class="riichi-state">立直</span>' : ''}</h2>
+      <p>${score}<span>${difference}</span></p>
+      <div class="detail-river" aria-label="捨て牌">${riverTiles(seat) || '<span class="dim">捨て牌なし</span>'}</div>
+    </section>`;
+  }).join('');
+  tableDetailBody.scrollTop = scroll;
 }
 
 function personalHand(game) {
@@ -382,21 +422,45 @@ function personalHand(game) {
 function controls(game) {
   const opts = game.options;
   const choose = ['tsumo', 'ron', 'kan', 'pon', 'chi', 'abort', 'pass'].filter(kind => opts[kind]);
-  const actions = choose.map(kind => {
+  const choiceButton = kind => {
     const label = kind === 'pass' && opts.ron ? 'ロン見逃し' : labels[kind];
-    return `<button type="button" class="${['ron', 'tsumo'].includes(kind) ? 'primary' : kind === 'pass' ? 'quiet' : 'secondary'}" data-action="choice" data-value="${kind}">${label}</button>`;
-  }).join('');
+    const style = kind === 'ron' ? 'primary ron-action' : kind === 'tsumo' ? 'primary' : kind === 'pass' ? 'quiet' : 'secondary';
+    return `<button type="button" class="${style}" data-action="choice" data-value="${kind}">${label}</button>`;
+  };
+  const otherCalls = opts.ron ? choose.filter(kind => kind !== 'ron' && kind !== 'pass') : [];
+  const menu = otherCalls.length ? `<button type="button" class="secondary" data-action="other-calls" aria-expanded="${otherCallsOpen}">鳴き</button>` : '';
+  const actions = choose.filter(kind => !otherCalls.includes(kind)).map(choiceButton).join('') + menu;
   const riichi = opts.riichi ? `<button type="button" class="secondary ${riichiMode ? 'engaged' : ''}" data-action="riichi" aria-pressed="${riichiMode}">${riichiMode ? 'リーチ取消' : 'リーチ'}</button>` : '';
   const discard = opts.discard ? `<button type="button" class="primary" data-action="discard" ${selection ? '' : 'disabled'}>${riichiMode ? 'リーチ宣言' : '打牌'}</button>` : '';
-  let hint = lastError || '進行を待っています';
-  if (riichiMode) hint = 'リーチ宣言牌を選択';
-  else if (opts.discard) hint = '捨てる牌を選択';
-  else if (opts.ron) hint = 'ロンできます';
-  else if (opts.pass) hint = '鳴き・和了を選択';
+  const currentSeat = game.seats.find(seat => seat.id === game.current);
+  let hint = lastError || (currentSeat && !game.result && !game.finish
+    ? `${winds[currentSeat.wind]}家${game.status === 'dapai' ? 'の打牌' : game.status === 'gang' ? 'のカン' : 'の手番'}`
+    : '進行を待っています');
+  let state = '';
+  if (opts.ron) { hint = 'ロン可能'; state = 'can-ron'; }
+  else if (riichiMode) { hint = 'リーチ宣言'; state = 'declaring-riichi'; }
+  else if (opts.discard) { hint = 'あなたの手番'; state = 'your-turn'; }
+  else if (opts.pass) { hint = '鳴き・和了'; state = 'can-call'; }
+  const offer = opts.ron ? ronOffer(game) : null;
+  const selected = selection ? `<span class="selected-name">${tileName(selection.tile)}を選択中</span>` : '';
   const reason = ronReasons[game.ronBlock];
   const meldChoices = opts[callPicker];
-  const picker = Array.isArray(meldChoices) ? `<div class="call-picker"><strong>${labels[callPicker]}する組み合わせ</strong>${meldChoices.map(code => `<button class="secondary" type="button" data-action="meld" data-value="${code}">${meld(code)}</button>`).join('')}<button type="button" class="quiet" data-action="close-picker">戻る</button></div>` : '';
-  return `<div class="turn-controls"><div class="turn-info"><div class="turn-hint"><span class="signal ${opts.discard || opts.pass ? 'ready' : ''}"></span>${hint}${opts.discard || opts.pass ? '<span id="countdown" class="countdown"></span>' : ''}</div>${reason ? `<p class="ron-reason">${reason}</p>` : ''}</div><div class="game-actions">${riichi}${actions}${discard}</div>${picker}</div>`;
+  let picker = '';
+  const back = '<button type="button" class="quiet" data-action="close-picker">戻る</button>';
+  if (otherCallsOpen && otherCalls.length) {
+    picker = `<div class="call-picker"><strong>鳴き方を選択</strong>${otherCalls.map(choiceButton).join('')}${back}</div>`;
+  } else if (Array.isArray(meldChoices)) {
+    picker = `<div class="call-picker"><strong>${labels[callPicker]}する組み合わせ</strong>${meldChoices.map(code => `<button class="secondary" type="button" data-action="meld" data-value="${code}">${meld(code)}</button>`).join('')}${back}</div>`;
+  }
+  const target = offer ? `<span class="ron-target">${winds[offer.wind]}家 ${tile(offer.code)}${offer.kan ? ' 槍槓' : ''}</span>` : '';
+  return `<div class="turn-controls ${state}"><div class="turn-info"><div class="turn-hint"><strong>${hint}</strong>${target}${opts.discard || opts.pass ? '<span id="countdown" class="countdown"></span>' : ''}</div>${selected}${reason ? `<p class="ron-reason">${reason}</p>` : ''}</div><div class="game-actions">${riichi}${actions}${discard}</div>${picker}</div>`;
+}
+
+function ronOffer(game) {
+  if (game.status === 'gang' && game.call) {
+    return { wind: game.call.l, code: game.call.m[0] + game.call.m.at(-1), kan: true };
+  }
+  if (game.last) return { wind: game.last.l, code: game.last.p.slice(0, 2) };
 }
 
 function resultPanel(game) {
@@ -433,8 +497,11 @@ function table() {
     <div class="board">
       ${relative.map(([seat, position]) => opponent(game.seats[seat], position)).join('')}
       <div class="rivers">${relative.map(([seat, position]) => river(game.seats[seat], position)).join('')}
-        <div class="center"><div class="round-name">${winds[game.round]}<em>${game.handNumber}</em>局</div><div class="round-detail">${game.honba} 本場 <span>供託 ${game.sticks}</span></div>
-          <div class="dora"><span>ドラ表示</span> ${game.dora.map(code => tile(code)).join('')}</div><div class="remaining">山 <b>${game.remaining}</b> 枚</div></div>
+        <button type="button" class="center" data-action="table-detail" aria-haspopup="dialog" aria-controls="table-detail">
+          <span class="round-name">${winds[game.round]}<em>${game.handNumber}</em>局</span><span class="round-detail">${game.honba} 本場 <span>供託 ${game.sticks}</span></span>
+          <span class="dora"><span>ドラ<span class="dora-label-suffix">表示牌</span></span> ${game.dora.map(code => tile(code)).join('')}</span><span class="remaining">山 <b>${game.remaining}</b> 枚</span>
+          <span class="detail-link">捨て牌・点差</span>
+        </button>
       </div>
       ${resultPanel(game)}
       <div class="table-controls">${personalHand(game)}${controls(game)}</div>
@@ -447,6 +514,7 @@ function render() {
   const handScroll = root.querySelector('.hand-area')?.scrollLeft || 0;
   const rivers = [...root.querySelectorAll('.river')].map(river => ({
     top: river.scrollTop, count: river.childElementCount,
+    atEnd: river.scrollHeight - river.clientHeight - river.scrollTop <= 8,
   }));
   const focus = focused?.dataset.action && root.contains(focused)
     ? { action: focused.dataset.action, value: focused.dataset.value, index: focused.dataset.index } : null;
@@ -457,19 +525,23 @@ function render() {
   if (handArea) handArea.scrollLeft = handScroll;
   root.querySelectorAll('.river').forEach((river, i) => {
     const old = rivers[i];
-    if (!old || river.childElementCount > old.count) river.scrollTop = river.scrollHeight;
-    else if (river.childElementCount === old.count) river.scrollTop = old.top;
+    if (!old || (old.atEnd && river.childElementCount > old.count)) river.scrollTop = river.scrollHeight;
+    else if (river.childElementCount >= old.count) river.scrollTop = old.top;
   });
   if (focus) {
     [...root.querySelectorAll('[data-action]')].find(el => el.dataset.action === focus.action && el.dataset.index === focus.index && el.dataset.value === focus.value)?.focus({ preventScroll: true });
   }
+  if (tableDetail.open) updateTableDetail();
   updateTimer();
 }
 
 function updateTimer() {
   const countdown = document.querySelector('#countdown');
-  if (countdown && room?.deadline) {
-    countdown.textContent = `${Math.max(0, Math.ceil((room.deadline - offset - Date.now()) / 1000))}秒`;
+  if (countdown && localDeadline) {
+    const seconds = Math.max(0, Math.ceil((localDeadline - performance.now()) / 1000));
+    const label = `残り ${seconds}秒`;
+    if (countdown.textContent !== label) countdown.textContent = label;
+    countdown.classList.toggle('urgent', seconds <= 4);
   }
 }
 
@@ -494,7 +566,26 @@ root.addEventListener('submit', event => {
   } else enter('create', { name, mode: preferences.mode, cpu: preferences.cpu });
 });
 
+document.addEventListener('pointerdown', event => {
+  if (!event.isPrimary) return;
+  const area = event.target.closest('.hand-area');
+  handGesture = area ? { area, id: event.pointerId, x: event.clientX, y: event.clientY, scroll: area.scrollLeft } : null;
+}, { passive: true });
+
+function trackHandGesture(event) {
+  if (!handGesture || handGesture.id !== event.pointerId) return;
+  const distance = Math.hypot(event.clientX - handGesture.x, event.clientY - handGesture.y);
+  if (event.type === 'pointercancel' || distance >= 8) handGesture.moved = true;
+}
+
+for (const event of ['pointermove', 'pointerup', 'pointercancel']) {
+  document.addEventListener(event, trackHandGesture, { passive: true });
+}
+
 document.addEventListener('click', event => {
+  const gesture = handGesture;
+  handGesture = null;
+  if (event.detail && gesture && (gesture.moved || Math.abs(gesture.area.scrollLeft - gesture.scroll) >= 4)) return;
   const button = event.target.closest('button[data-action]');
   if (!button || button.disabled) return;
   const { action: type, value, index } = button.dataset;
@@ -521,23 +612,26 @@ document.addEventListener('click', event => {
       if (room?.game && !room.game.finish) { leave.showModal(); return; }
       goHome(); break;
     case 'tab': preferences.tab = value; render(); break;
+    case 'table-detail': updateTableDetail(); tableDetail.showModal(); break;
     case 'copy': copyInvite(); break;
     case 'copy-code': copyCode(); break;
     case 'start': action('start'); break;
     case 'riichi': riichiMode = !riichiMode; selection = null; render(); break;
     case 'tile':
-      if (selection?.index === Number(index)) action('act', { kind: riichiMode ? 'riichi' : 'discard', tile: value });
-      else { selection = { tile: value, index: Number(index) }; playSound('select'); render(); }
+      if (selection?.index === Number(index)) break;
+      selection = { tile: value, index: Number(index) }; playSound('select'); render();
       break;
     case 'discard':
       if (selection) action('act', { kind: riichiMode ? 'riichi' : 'discard', tile: selection.tile });
       break;
     case 'choice':
+      otherCallsOpen = false;
       if (Array.isArray(opts[value]) && opts[value].length > 1) { callPicker = value; render(); }
       else action('act', { kind: value, tile: opts[value]?.[0] });
       break;
+    case 'other-calls': otherCallsOpen = !otherCallsOpen; callPicker = null; render(); break;
     case 'meld': action('act', { kind: callPicker, tile: value }); break;
-    case 'close-picker': callPicker = null; render(); break;
+    case 'close-picker': callPicker = null; otherCallsOpen = false; render(); break;
     case 'next': action('act', { kind: 'next' }); break;
   }
 });
