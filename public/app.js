@@ -9,6 +9,7 @@ const fullscreenHelp = document.querySelector('#fullscreen-help');
 const fullscreenButton = document.querySelector('[data-action="fullscreen"]');
 const fullscreenMode = matchMedia('(display-mode: fullscreen)');
 const standaloneMode = matchMedia('(display-mode: standalone)');
+const touchMode = matchMedia('(any-pointer: coarse)');
 const tableDetail = document.querySelector('#table-detail');
 const tableDetailBody = tableDetail.querySelector('.table-detail-body');
 const winds = ['東', '南', '西', '北'];
@@ -47,6 +48,9 @@ let noticeTimeout;
 let soundContext;
 let soundOutput;
 let sessionGeneration = 0;
+let installRequest = null;
+let installationComplete = false;
+let installPending = false;
 
 // Each note gives the pitch, start offset, length, volume and optional ending pitch.
 const sounds = {
@@ -259,14 +263,47 @@ function fullscreenElement() {
   return document.fullscreenElement || document.webkitFullscreenElement;
 }
 
+function installedWindow() {
+  return !fullscreenElement() && (standaloneMode.matches || fullscreenMode.matches || navigator.standalone === true);
+}
+
+function updateInstallButton() {
+  const button = root.querySelector('[data-action="install"]');
+  if (!button) return;
+  button.hidden = installationComplete || installedWindow() || (!installRequest && !touchMode.matches);
+  button.disabled = installPending;
+}
+
 function updateFullscreen() {
   const active = Boolean(fullscreenElement());
-  const installed = !active && (standaloneMode.matches || fullscreenMode.matches || navigator.standalone === true);
+  const installed = installedWindow();
   document.documentElement.classList.toggle('game-only', active || installed);
   fullscreenButton.hidden = installed;
   fullscreenButton.setAttribute('aria-pressed', String(active));
   fullscreenButton.setAttribute('aria-label', active ? '全画面を終了' : '全画面');
   fullscreenButton.querySelector('.fullscreen-label').textContent = active ? '解除' : '全画面';
+  updateInstallButton();
+}
+
+async function installApp() {
+  if (installPending || installationComplete || installedWindow()) return;
+  if (!installRequest) {
+    fullscreenHelp.showModal();
+    return;
+  }
+  const request = installRequest;
+  installRequest = null;
+  installPending = true;
+  updateInstallButton();
+  try {
+    const choice = await request.prompt();
+    if (choice?.outcome === 'accepted') installationComplete = true;
+  } catch {
+    fullscreenHelp.showModal();
+  } finally {
+    installPending = false;
+    updateInstallButton();
+  }
 }
 
 async function toggleFullscreen() {
@@ -380,6 +417,7 @@ function home() {
         <p id="form-error" class="form-error" role="alert"></p>
         <button class="primary main-button" type="submit">${create ? '卓を作成する' : '入室する'}</button>
       </form>
+      <button class="quiet install-button" type="button" data-action="install" hidden>ホーム画面に追加</button>
     </section>
   </section>`;
 }
@@ -557,6 +595,7 @@ function render() {
   document.body.classList.toggle('in-match', Boolean(room?.game));
   document.body.classList.toggle('large-tiles', preferences.largeTiles);
   root.innerHTML = room?.game ? table() : room ? waiting() : home();
+  updateInstallButton();
   const handArea = root.querySelector('.hand-area');
   if (handArea) handArea.scrollLeft = handScroll;
   root.querySelectorAll('.river').forEach((river, i) => {
@@ -627,6 +666,7 @@ document.addEventListener('click', event => {
   const { action: type, value, index } = button.dataset;
   if (type === 'help') { help.showModal(); return; }
   if (type === 'fullscreen') { toggleFullscreen(); return; }
+  if (type === 'install') { installApp(); return; }
   if (type === 'sound') {
     preferences.sound = !preferences.sound;
     localStorage.setItem('yoitsuki-sound', preferences.sound ? 'on' : 'off');
@@ -683,6 +723,17 @@ document.addEventListener('fullscreenchange', updateFullscreen);
 document.addEventListener('webkitfullscreenchange', updateFullscreen);
 fullscreenMode.addEventListener?.('change', updateFullscreen);
 standaloneMode.addEventListener?.('change', updateFullscreen);
+touchMode.addEventListener?.('change', updateInstallButton);
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installRequest = event;
+  updateInstallButton();
+});
+window.addEventListener('appinstalled', () => {
+  installationComplete = true;
+  installRequest = null;
+  updateInstallButton();
+});
 updateFullscreen();
 updateSound();
 render();

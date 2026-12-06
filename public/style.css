@@ -685,3 +685,10 @@ body {
 @media (orientation: landscape) and (max-height: 350px) and (max-width: 650px) {
   .match-bar { inset-inline-start: calc(50% - 18px); }
 }
+
+.install-button {
+  display: block;
+  margin: 0 auto 10px;
+  min-height: 44px;
+  color: var(--soft);
+}
