@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b1516">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/app-icon-192.png">
   <meta name="description" content="友達と招待リンクで遊べる、四人打ちのリーチ麻雀。東風戦・半荘とCPU補充に対応。">
   <title>宵月麻雀</title>
   <link rel="stylesheet" href="/style.css">
@@ -17,11 +21,24 @@
     <div class="header-actions">
       <button class="quiet" type="button" data-action="sound" aria-pressed="false">音声 OFF</button>
       <button class="quiet" type="button" data-action="help">遊び方</button>
+      <button class="quiet fullscreen-button" type="button" data-action="fullscreen" aria-label="全画面" aria-pressed="false">
+        <span class="fullscreen-icon" aria-hidden="true"></span><span class="fullscreen-label">全画面</span>
+      </button>
     </div>
   </header>
   <main id="app"></main>
   <div id="notice" class="notice" aria-hidden="true" hidden></div>
   <div id="announcement" class="visually-hidden" role="status"></div>
+  <dialog id="fullscreen-help" class="dialog" aria-labelledby="fullscreen-help-title">
+    <form method="dialog">
+      <div class="dialog-head"><h1 id="fullscreen-help-title">URLバーを隠して遊ぶ</h1><button class="quiet" type="submit" autofocus>閉じる</button></div>
+      <dl class="guide">
+        <dt>iPhone・iPad</dt><dd>Safariで「共有」→「ホーム画面に追加」を選びます。「Webアプリとして開く」が表示される場合はオンにして追加します。</dd>
+        <dt>Android</dt><dd>Chromeの「︙」→「ホーム画面に追加」から「インストール」を選びます。</dd>
+      </dl>
+      <p>ホーム画面の宵月麻雀アイコンから開くと、URLバーなしで遊べます。対局を始める前に追加してください。</p>
+    </form>
+  </dialog>
   <dialog id="help" class="dialog" aria-labelledby="help-title">
     <form method="dialog">
       <div class="dialog-head"><h1 id="help-title">宵月麻雀の遊び方</h1><button class="quiet" type="submit" autofocus>閉じる</button></div>

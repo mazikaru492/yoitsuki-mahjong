@@ -5,6 +5,10 @@ const notice = document.querySelector('#notice');
 const announcement = document.querySelector('#announcement');
 const help = document.querySelector('#help');
 const leave = document.querySelector('#leave');
+const fullscreenHelp = document.querySelector('#fullscreen-help');
+const fullscreenButton = document.querySelector('[data-action="fullscreen"]');
+const fullscreenMode = matchMedia('(display-mode: fullscreen)');
+const standaloneMode = matchMedia('(display-mode: standalone)');
 const tableDetail = document.querySelector('#table-detail');
 const tableDetailBody = tableDetail.querySelector('.table-detail-body');
 const winds = ['東', '南', '西', '北'];
@@ -95,7 +99,7 @@ function setRoom(next) {
     playGameSound(old?.game, next.game);
     if (next.game?.options.ron) {
       notice.hidden = true;
-      for (const dialog of [tableDetail, help, leave]) {
+      for (const dialog of [tableDetail, help, leave, fullscreenHelp]) {
         if (dialog.open) dialog.close('');
       }
       const offer = ronOffer(next.game);
@@ -248,6 +252,38 @@ async function copyCode() {
     input?.focus();
     input?.select();
     toast('表示された卓コードをコピーしてください。');
+  }
+}
+
+function fullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement;
+}
+
+function updateFullscreen() {
+  const active = Boolean(fullscreenElement());
+  const installed = !active && (standaloneMode.matches || fullscreenMode.matches || navigator.standalone === true);
+  document.documentElement.classList.toggle('game-only', active || installed);
+  fullscreenButton.hidden = installed;
+  fullscreenButton.setAttribute('aria-pressed', String(active));
+  fullscreenButton.setAttribute('aria-label', active ? '全画面を終了' : '全画面');
+  fullscreenButton.querySelector('.fullscreen-label').textContent = active ? '解除' : '全画面';
+}
+
+async function toggleFullscreen() {
+  const rootElement = document.documentElement;
+  if (fullscreenElement()) {
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    try { await exit?.call(document); } catch { toast('全画面を終了できませんでした。'); }
+    return;
+  }
+  try {
+    if (document.fullscreenEnabled && rootElement.requestFullscreen) {
+      await rootElement.requestFullscreen({ navigationUI: 'hide' });
+    } else if (document.webkitFullscreenEnabled && rootElement.webkitRequestFullscreen) {
+      await rootElement.webkitRequestFullscreen();
+    } else fullscreenHelp.showModal();
+  } catch {
+    fullscreenHelp.showModal();
   }
 }
 
@@ -590,6 +626,7 @@ document.addEventListener('click', event => {
   if (!button || button.disabled) return;
   const { action: type, value, index } = button.dataset;
   if (type === 'help') { help.showModal(); return; }
+  if (type === 'fullscreen') { toggleFullscreen(); return; }
   if (type === 'sound') {
     preferences.sound = !preferences.sound;
     localStorage.setItem('yoitsuki-sound', preferences.sound ? 'on' : 'off');
@@ -642,6 +679,11 @@ leave.addEventListener('close', () => {
   leave.returnValue = '';
   if (choice === 'leave') goHome();
 });
+document.addEventListener('fullscreenchange', updateFullscreen);
+document.addEventListener('webkitfullscreenchange', updateFullscreen);
+fullscreenMode.addEventListener?.('change', updateFullscreen);
+standaloneMode.addEventListener?.('change', updateFullscreen);
+updateFullscreen();
 updateSound();
 render();
 setInterval(updateTimer, 250);

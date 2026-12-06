@@ -7,6 +7,9 @@ const files = new Map([
   ['/style.css', ['style.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/tiles.js', ['tiles.js', 'text/javascript']],
+  ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
+  ['/app-icon-192.png', ['app-icon-192.png', 'image/png']],
+  ['/app-icon-512.png', ['app-icon-512.png', 'image/png']],
 ]);
 const port = Number(process.env.PORT || 3000);
 createServer(async (req, res) => {
@@ -20,6 +23,6 @@ createServer(async (req, res) => {
   }
   const file = files.get(pathname);
   if (!file) return res.writeHead(404).end();
-  res.setHeader('Content-Type', `${file[1]}; charset=utf-8`);
+  res.setHeader('Content-Type', file[1].startsWith('image/') ? file[1] : `${file[1]}; charset=utf-8`);
   res.end(await readFile(new URL(`./public/${file[0]}`, import.meta.url)));
 }).listen(port, '127.0.0.1', () => console.log(`http://127.0.0.1:${port}`));

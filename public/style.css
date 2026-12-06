@@ -650,3 +650,38 @@ body {
 @media (orientation: landscape) and (max-height: 350px) and (max-width: 535px) {
   .in-match .brand > span:last-child { display: none; }
 }
+
+.fullscreen-button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.fullscreen-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  background:
+    linear-gradient(currentColor, currentColor) left top / 6px 2px,
+    linear-gradient(currentColor, currentColor) left top / 2px 6px,
+    linear-gradient(currentColor, currentColor) right top / 6px 2px,
+    linear-gradient(currentColor, currentColor) right top / 2px 6px,
+    linear-gradient(currentColor, currentColor) left bottom / 6px 2px,
+    linear-gradient(currentColor, currentColor) left bottom / 2px 6px,
+    linear-gradient(currentColor, currentColor) right bottom / 6px 2px,
+    linear-gradient(currentColor, currentColor) right bottom / 2px 6px;
+  background-repeat: no-repeat;
+}
+.fullscreen-button[aria-pressed="true"] { color: var(--gold); }
+.game-only .in-match .brand { visibility: hidden; }
+.game-only .in-match [data-action="help"] { display: none; }
+.game-only .site-header { padding-top: env(safe-area-inset-top); }
+.game-only .site-header .header-actions { margin-inline-start: auto; }
+
+@media (max-width: 420px), (orientation: landscape) and (max-height: 350px) {
+  .fullscreen-button .fullscreen-label { display: none; }
+  .header-actions .fullscreen-button { min-width: 38px; justify-content: center; }
+}
+
+@media (orientation: landscape) and (max-height: 350px) {
+  .in-match .header-actions { gap: 2px; }
+}
+
+@media (orientation: landscape) and (max-height: 350px) and (max-width: 650px) {
+  .match-bar { inset-inline-start: calc(50% - 18px); }
+}
