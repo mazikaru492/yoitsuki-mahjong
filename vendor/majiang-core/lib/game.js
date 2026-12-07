@@ -20,19 +20,20 @@ module.exports = class Game {
         this._callback = callback || (()=>{});
         this._rule     = rule || Majiang.rule();
 
+        const seats = Array.from({ length: this.seat_count }, (_, i) => i);
         this._model = {
             title:      title || '電脳麻将\n' + new Date().toLocaleString(),
-            player:     ['私','下家','対面','上家'],
+            player:     this.seat_count == 3 ? ['私','下家','上家'] : ['私','下家','対面','上家'],
             qijia:      0,
             zhuangfeng: 0,
             jushu:      0,
             changbang:  0,
             lizhibang:  0,
-            defen:      [0,0,0,0].map(x=>this._rule['配給原点']),
+            defen:      seats.map(x=>this._rule['配給原点']),
             shan:       null,
             shoupai:    [],
             he:         [],
-            player_id:  [ 0, 1, 2, 3 ]
+            player_id:  seats
         };
 
         this._view;
@@ -50,6 +51,8 @@ module.exports = class Game {
         this._speed = 3;
     }
 
+    get seat_count() { return this._rule['対局人数'] ?? 4 }
+    get return_points() { return this._rule['返し点'] ?? 30000 }
     get model()      { return this._model  }
     set view(view)   { this._view = view   }
     get view()       { return this._view   }
@@ -94,7 +97,7 @@ module.exports = class Game {
 
     notify_players(type, msg) {
 
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             let id = this._model.player_id[l];
             if (this._sync)
                     this._players[id].action(msg[l]);
@@ -111,7 +114,7 @@ module.exports = class Game {
                 :                    timeout;
         this._status = type;
         this._reply  = [];
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             let id = this._model.player_id[l];
             if (this._sync)
                     this._players[id].action(
@@ -128,14 +131,14 @@ module.exports = class Game {
     reply(id, reply) {
         this._reply[id] = reply || {};
         if (this._sync) return;
-        if (this._reply.filter(x=>x).length < 4) return;
+        if (this._reply.filter(x=>x).length < this.seat_count) return;
         if (! this._timeout_id)
                 this._timeout_id = setTimeout(()=>this.next(), 0);
     }
 
     next() {
         this._timeout_id = clearTimeout(this._timeout_id);
-        if (this._reply.filter(x=>x).length < 4) return;
+        if (this._reply.filter(x=>x).length < this.seat_count) return;
         if (this._stop) return this._stop();
 
         if      (this._status == 'kaiju')    this.reply_kaiju();
@@ -145,6 +148,8 @@ module.exports = class Game {
         else if (this._status == 'fulou')    this.reply_fulou();
         else if (this._status == 'gang')     this.reply_gang();
         else if (this._status == 'gangzimo') this.reply_zimo();
+        else if (this._status == 'babei')    this.reply_gang();
+        else if (this._status == 'babeizimo') this.reply_zimo();
         else if (this._status == 'hule')     this.reply_hule();
         else if (this._status == 'pingju')   this.reply_pingju();
         else                                 this._callback(this._paipu);
@@ -164,6 +169,8 @@ module.exports = class Game {
             else if (this._status == 'fulou')    this.reply_fulou();
             else if (this._status == 'gang')     this.reply_gang();
             else if (this._status == 'gangzimo') this.reply_zimo();
+            else if (this._status == 'babei')    this.reply_gang();
+            else if (this._status == 'babeizimo') this.reply_zimo();
             else if (this._status == 'hule')     this.reply_hule();
             else if (this._status == 'pingju')   this.reply_pingju();
             else                                 break;
@@ -176,10 +183,10 @@ module.exports = class Game {
 
     kaiju(qijia) {
 
-        this._model.qijia = qijia ?? Math.floor(Math.random() * 4);
+        this._model.qijia = qijia ?? Math.floor(Math.random() * this.seat_count);
 
         this._max_jushu = this._rule['場数'] == 0 ? 0
-                        : this._rule['場数'] * 4 - 1;
+                        : this._rule['場数'] * this.seat_count - 1;
 
         this._paipu = {
             title:  this._model.title,
@@ -192,7 +199,7 @@ module.exports = class Game {
         };
 
         let msg = [];
-        for (let id = 0; id < 4; id++) {
+        for (let id = 0; id < this.seat_count; id++) {
             msg[id] = JSON.parse(JSON.stringify({
                 kaiju: {
                     id:     id,
@@ -213,27 +220,28 @@ module.exports = class Game {
         let model = this._model;
 
         model.shan = shan || new Majiang.Shan(this._rule);
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             let qipai = [];
             for (let i = 0; i < 13; i++) {
                 qipai.push(model.shan.zimo());
             }
             model.shoupai[l]   = new Majiang.Shoupai(qipai);
             model.he[l]        = new Majiang.He();
-            model.player_id[l] = (model.qijia + model.jushu + l) % 4;
+            model.player_id[l] = (model.qijia + model.jushu + l) % this.seat_count;
         }
         model.lunban = -1;
 
         this._diyizimo = true;
-        this._fengpai  = this._rule['途中流局あり'];
+        this._fengpai  = this.seat_count == 4 && this._rule['途中流局あり'];
 
         this._dapai = null;
         this._gang  = null;
 
-        this._lizhi     = [ 0, 0, 0, 0 ];
-        this._yifa      = [ 0, 0, 0, 0 ];
-        this._n_gang    = [ 0, 0, 0, 0 ];
-        this._neng_rong = [ 1, 1, 1, 1 ];
+        this._lizhi     = Array(this.seat_count).fill(0);
+        this._yifa      = Array(this.seat_count).fill(0);
+        this._n_gang    = Array(this.seat_count).fill(0);
+        this._neng_rong = Array(this.seat_count).fill(1);
+        if (this.seat_count == 3) this._beipai = Array(this.seat_count).fill(0);
 
         this._hule        = [];
         this._hule_option = null;
@@ -258,9 +266,9 @@ module.exports = class Game {
         this.add_paipu(paipu);
 
         let msg = [];
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             msg[l] = JSON.parse(JSON.stringify(paipu));
-            for (let i = 0; i < 4; i++) {
+            for (let i = 0; i < this.seat_count; i++) {
                 if (i != l) msg[l].qipai.shoupai[i] = '';
             }
         }
@@ -273,7 +281,7 @@ module.exports = class Game {
 
         let model = this._model;
 
-        model.lunban = (model.lunban + 1) % 4;
+        model.lunban = (model.lunban + 1) % this.seat_count;
 
         let zimo = model.shan.zimo();
         model.shoupai[model.lunban].zimo(zimo);
@@ -282,7 +290,7 @@ module.exports = class Game {
         this.add_paipu(paipu);
 
         let msg = [];
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             msg[l] = JSON.parse(JSON.stringify(paipu));
             if (l != model.lunban) msg[l].zimo.p = '';
         }
@@ -330,7 +338,7 @@ module.exports = class Game {
         if (this._gang) this.kaigang();
 
         let msg = [];
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             msg[l] = JSON.parse(JSON.stringify(paipu));
         }
         this.call_players('dapai', msg);
@@ -343,7 +351,7 @@ module.exports = class Game {
         let model = this._model;
 
         this._diyizimo = false;
-        this._yifa     = [0,0,0,0];
+        this._yifa     = Array(this.seat_count).fill(0);
 
         model.he[model.lunban].fulou(fulou);
 
@@ -361,7 +369,7 @@ module.exports = class Game {
         this.add_paipu(paipu);
 
         let msg = [];
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             msg[l] = JSON.parse(JSON.stringify(paipu));
         }
         this.call_players('fulou', msg);
@@ -384,7 +392,7 @@ module.exports = class Game {
         this._n_gang[model.lunban]++;
 
         let msg = [];
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             msg[l] = JSON.parse(JSON.stringify(paipu));
         }
         this.call_players('gang', msg);
@@ -397,7 +405,7 @@ module.exports = class Game {
         let model = this._model;
 
         this._diyizimo = false;
-        this._yifa     = [0,0,0,0];
+        this._yifa     = Array(this.seat_count).fill(0);
 
         let zimo = model.shan.gangzimo();
         model.shoupai[model.lunban].zimo(zimo);
@@ -409,7 +417,7 @@ module.exports = class Game {
             this._gang.match(/^[mpsz]\d{4}$/)) this.kaigang();
 
         let msg = [];
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             msg[l] = JSON.parse(JSON.stringify(paipu));
             if (l != model.lunban) msg[l].gangzimo.p = '';
         }
@@ -433,12 +441,42 @@ module.exports = class Game {
         this.add_paipu(paipu);
 
         let msg = [];
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             msg[l] = JSON.parse(JSON.stringify(paipu));
         }
         this.notify_players('kaigang', msg);
 
         if (this._view) this._view.update(paipu);
+    }
+
+    allow_babei() {
+        if (this.seat_count != 3 || ! this._model.shan.paishu) return false;
+        let hand = this._model.shoupai[this._model.lunban];
+        return hand._zimo?.length == 2 && hand._bingpai.z[4] > 0
+            && (! hand.lizhi || hand._zimo == 'z4');
+    }
+
+    babei() {
+        let model = this._model;
+        if (this._gang) this.kaigang();
+        model.shoupai[model.lunban].dapai('z4');
+        let paipu = { babei: { l: model.lunban } };
+        this.add_paipu(paipu);
+        this.call_players('babei', Array(this.seat_count).fill(paipu));
+    }
+
+    babeizimo() {
+        let model = this._model;
+        this._diyizimo = false;
+        this._yifa.fill(0);
+        this._beipai[model.lunban]++;
+        let zimo = model.shan.zimo();
+        model.shoupai[model.lunban].zimo(zimo);
+        this.add_paipu({ babeizimo: { l: model.lunban, p: zimo } });
+        let msg = model.player_id.map((_, l) => ({
+            babeizimo: { l: model.lunban, p: l == model.lunban ? zimo : '' }
+        }));
+        this.call_players('babeizimo', msg);
     }
 
     hule() {
@@ -447,15 +485,17 @@ module.exports = class Game {
 
         if (this._status != 'hule') {
             model.shan.close();
-            this._hule_option = this._status == 'gang'     ? 'qianggang'
-                              : this._status == 'gangzimo' ? 'lingshang'
-                              :                              null;
+            this._hule_option = this._status == 'babei'    ? 'qiangbei'
+                              : this._status == 'gang'     ? 'qianggang'
+                              : this._status == 'gangzimo'
+                                || this._status == 'babeizimo' ? 'lingshang'
+                              :                                 null;
         }
 
         let menfeng  = this._hule.length ? this._hule.shift() : model.lunban;
         let rongpai  = menfeng == model.lunban ? null
-                     : (this._hule_option == 'qianggang'
-                            ? this._gang[0] + this._gang.slice(-1)
+                     : (this._hule_option == 'qiangbei' ? 'z4'
+                            : this._hule_option == 'qianggang' ? this._gang[0] + this._gang.slice(-1)
                             : this._dapai.slice(0,2)
                        ) + '_+=-'[(4 + model.lunban - menfeng) % 4];
         let shoupai  = model.shoupai[menfeng].clone();
@@ -469,9 +509,11 @@ module.exports = class Game {
                 lizhi:      this._lizhi[menfeng],
                 yifa:       this._yifa[menfeng],
                 qianggang:  this._hule_option == 'qianggang',
+                qiangbei:   this._hule_option == 'qiangbei',
                 lingshang:  this._hule_option == 'lingshang',
                 haidi:      model.shan.paishu > 0
-                            || this._hule_option == 'lingshang' ? 0
+                            || this._hule_option == 'lingshang'
+                            || this._hule_option == 'qiangbei' ? 0
                                 : ! rongpai                     ? 1
                                 :                                 2,
                 tianhu:     ! (this._diyizimo && ! rongpai)     ? 0
@@ -480,6 +522,7 @@ module.exports = class Game {
             },
             baopai:         model.shan.baopai,
             fubaopai:       fubaopai,
+            beipai:         this._beipai?.[menfeng] ?? 0,
             jicun:          { changbang: model.changbang,
                               lizhibang: model.lizhibang }
         };
@@ -510,7 +553,7 @@ module.exports = class Game {
         this.add_paipu(paipu);
 
         let msg = [];
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             msg[l] = JSON.parse(JSON.stringify(paipu));
         }
         this.call_players('hule', msg, this._wait);
@@ -518,16 +561,16 @@ module.exports = class Game {
         if (this._view) this._view.update(paipu);
     }
 
-    pingju(name, shoupai = ['','','','']) {
+    pingju(name, shoupai = Array(this.seat_count).fill('')) {
 
         let model = this._model;
 
-        let fenpei  = [0,0,0,0];
+        let fenpei  = Array(this.seat_count).fill(0);
 
         if (! name) {
 
             let n_tingpai = 0;
-            for (let l = 0; l < 4; l++) {
+            for (let l = 0; l < this.seat_count; l++) {
                 if (this._rule['ノーテン宣言あり'] && ! shoupai[l]
                     && ! model.shoupai[l].lizhi) continue;
                 if (! this._rule['ノーテン罰あり']
@@ -549,7 +592,7 @@ module.exports = class Game {
                 }
             }
             if (this._rule['流し満貫あり']) {
-                for (let l = 0; l < 4; l++) {
+                for (let l = 0; l < this.seat_count; l++) {
                     let all_yaojiu = true;
                     for (let p of model.he[l]._pai) {
                         if (p.match(/[\+\=\-]$/)) { all_yaojiu = false; break }
@@ -559,10 +602,10 @@ module.exports = class Game {
                     }
                     if (all_yaojiu) {
                         name = '流し満貫';
-                        for (let i = 0; i < 4; i++) {
-                            fenpei[i] += l == 0 && i == l ? 12000
+                        for (let i = 0; i < this.seat_count; i++) {
+                            fenpei[i] += l == 0 && i == l ? 4000 * (this.seat_count - 1)
                                        : l == 0           ? -4000
-                                       : l != 0 && i == l ?  8000
+                                       : l != 0 && i == l ? 4000 + 2000 * (this.seat_count - 2)
                                        : l != 0 && i == 0 ? -4000
                                        :                    -2000;
                         }
@@ -572,11 +615,12 @@ module.exports = class Game {
             if (! name) {
                 name = '荒牌平局';
                 if (this._rule['ノーテン罰あり']
-                    && 0 < n_tingpai && n_tingpai < 4)
+                    && 0 < n_tingpai && n_tingpai < this.seat_count)
                 {
-                    for (let l = 0; l < 4; l++) {
-                        fenpei[l] = shoupai[l] ?  3000 / n_tingpai
-                                               : -3000 / (4 - n_tingpai);
+                    const penalty = (this.seat_count - 1) * 1000;
+                    for (let l = 0; l < this.seat_count; l++) {
+                        fenpei[l] = shoupai[l] ?  penalty / n_tingpai
+                                               : -penalty / (this.seat_count - n_tingpai);
                     }
                 }
             }
@@ -597,7 +641,7 @@ module.exports = class Game {
         this.add_paipu(paipu);
 
         let msg = [];
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             msg[l] = JSON.parse(JSON.stringify(paipu));
         }
         this.call_players('pingju', msg, this._wait);
@@ -614,30 +658,30 @@ module.exports = class Game {
 
         if (! this._lianzhuang) {
             model.jushu++;
-            model.zhuangfeng += (model.jushu / 4)|0;
-            model.jushu = model.jushu % 4;
+            model.zhuangfeng += (model.jushu / this.seat_count)|0;
+            model.jushu = model.jushu % this.seat_count;
         }
 
         let jieju = false;
         let guanjun = -1;
         const defen = model.defen;
-        for (let i = 0; i < 4; i++) {
-            let id = (model.qijia + i) % 4;
+        for (let i = 0; i < this.seat_count; i++) {
+            let id = (model.qijia + i) % this.seat_count;
             if (defen[id] < 0 && this._rule['トビ終了あり'])    jieju = true;
-            if (defen[id] >= 30000
+            if (defen[id] >= this.return_points
                 && (guanjun < 0 || defen[id] > defen[guanjun])) guanjun = id;
         }
 
-        let sum_jushu = model.zhuangfeng * 4 + model.jushu;
+        let sum_jushu = model.zhuangfeng * this.seat_count + model.jushu;
 
-        if      (15 < sum_jushu)                                jieju = true;
-        else if ((this._rule['場数'] + 1) * 4 - 1 < sum_jushu)  jieju = true;
+        if      (this.seat_count * 4 - 1 < sum_jushu)                                jieju = true;
+        else if ((this._rule['場数'] + 1) * this.seat_count - 1 < sum_jushu) jieju = true;
         else if (this._max_jushu < sum_jushu) {
             if      (this._rule['延長戦方式'] == 0)             jieju = true;
             else if (this._rule['場数'] == 0)                   jieju = true;
             else if (guanjun >= 0)                              jieju = true;
             else {
-                this._max_jushu += this._rule['延長戦方式'] == 3 ? 4
+                this._max_jushu += this._rule['延長戦方式'] == 3 ? this.seat_count
                                  : this._rule['延長戦方式'] == 2 ? 1
                                  :                                 0;
             }
@@ -657,9 +701,9 @@ module.exports = class Game {
 
         let paiming = [];
         const defen = model.defen;
-        for (let i = 0; i < 4; i++) {
-            let id = (model.qijia + i) % 4;
-            for (let j = 0; j < 4; j++) {
+        for (let i = 0; i < this.seat_count; i++) {
+            let id = (model.qijia + i) % this.seat_count;
+            for (let j = 0; j < this.seat_count; j++) {
                 if (j == paiming.length || defen[id] > defen[paiming[j]]) {
                     paiming.splice(j, 0, id);
                     break;
@@ -669,17 +713,17 @@ module.exports = class Game {
         defen[paiming[0]] += model.lizhibang * 1000;
         this._paipu.defen = defen;
 
-        let rank = [0,0,0,0];
-        for (let i = 0; i < 4; i++) {
+        let rank = Array(this.seat_count).fill(0);
+        for (let i = 0; i < this.seat_count; i++) {
             rank[paiming[i]] = i + 1;
         }
         this._paipu.rank = rank;
 
         const round = ! this._rule['順位点'].find(p=>p.match(/\.\d$/));
-        let point = [0,0,0,0];
-        for (let i = 1; i < 4; i++) {
+        let point = Array(this.seat_count).fill(0);
+        for (let i = 1; i < this.seat_count; i++) {
             let id = paiming[i];
-            point[id] = (defen[id] - 30000) / 1000
+            point[id] = (defen[id] - this.return_points) / 1000
                       + + this._rule['順位点'][i];
             if (round) point[id] = Math.round(point[id]);
             point[paiming[0]] -= point[id];
@@ -689,7 +733,7 @@ module.exports = class Game {
         let paipu = { jieju: this._paipu };
 
         let msg = [];
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             msg[l] = JSON.parse(JSON.stringify(paipu));
         }
         this.call_players('jieju', msg, this._wait);
@@ -715,7 +759,7 @@ module.exports = class Game {
         let reply = this.get_reply(model.lunban);
         if (reply.daopai) {
             if (this.allow_pingju()) {
-                let shoupai = ['','','',''];
+                let shoupai = Array(this.seat_count).fill('');
                 shoupai[model.lunban] = model.shoupai[model.lunban].toString();
                 return this.delay(()=>this.pingju('九種九牌', shoupai), 0);
             }
@@ -731,6 +775,9 @@ module.exports = class Game {
                 this.say('gang', model.lunban);
                 return this.delay(()=>this.gang(reply.gang));
             }
+        }
+        else if (reply.babei && this.allow_babei()) {
+            return this.delay(()=>this.babei(), 0);
         }
         else if (reply.dapai) {
             let dapai = reply.dapai.replace(/\*$/,'');
@@ -751,8 +798,8 @@ module.exports = class Game {
 
         let model = this._model;
 
-        for (let i = 1; i < 4; i++) {
-            let l = (model.lunban + i) % 4;
+        for (let i = 1; i < this.seat_count; i++) {
+            let l = (model.lunban + i) % this.seat_count;
             let reply = this.get_reply(l);
             if (reply.hule && this.allow_hule(l)) {
                 if (this._rule['最大同時和了数'] == 1  && this._hule.length)
@@ -767,7 +814,7 @@ module.exports = class Game {
             }
         }
         if (this._hule.length == 3 && this._rule['最大同時和了数'] == 2) {
-            let shoupai = ['','','',''];
+            let shoupai = Array(this.seat_count).fill('');
             for (let l of this._hule) {
                 shoupai[l] = model.shoupai[l].toString();
             }
@@ -781,15 +828,15 @@ module.exports = class Game {
             model.defen[model.player_id[model.lunban]] -= 1000;
             model.lizhibang++;
 
-            if (this._lizhi.filter(x=>x).length == 4
+            if (this._lizhi.filter(x=>x).length == this.seat_count
                 && this._rule['途中流局あり'])
             {
                 let shoupai = model.shoupai.map(s=>s.toString());
-                return this.delay(()=>this.pingju('四家立直', shoupai));
+                return this.delay(()=>this.pingju(this.seat_count == 3 ? '三家立直' : '四家立直', shoupai));
             }
         }
 
-        if (this._diyizimo && model.lunban == 3) {
+        if (this._diyizimo && model.lunban == this.seat_count - 1) {
             this._diyizimo = false;
             if (this._fengpai) {
                 return this.delay(()=>this.pingju('四風連打'), 0);
@@ -803,16 +850,16 @@ module.exports = class Game {
         }
 
         if (! model.shan.paishu) {
-            let shoupai = ['','','',''];
-            for (let l = 0; l < 4; l++) {
+            let shoupai = Array(this.seat_count).fill('');
+            for (let l = 0; l < this.seat_count; l++) {
                 let reply = this.get_reply(l);
                 if (reply.daopai) shoupai[l] = reply.daopai;
             }
             return this.delay(()=>this.pingju('', shoupai), 0);
         }
 
-        for (let i = 1; i < 4; i++) {
-            let l = (model.lunban + i) % 4;
+        for (let i = 1; i < this.seat_count; i++) {
+            let l = (model.lunban + i) % this.seat_count;
             let reply = this.get_reply(l);
             if (reply.fulou) {
                 let m = reply.fulou.replace(/0/g,'5');
@@ -830,7 +877,7 @@ module.exports = class Game {
                 }
             }
         }
-        let l = (model.lunban + 1) % 4;
+        let l = (model.lunban + 1) % this.seat_count;
         let reply = this.get_reply(l);
         if (reply.fulou) {
             if (this.get_chi_mianzi(l).find(m => m == reply.fulou)) {
@@ -864,13 +911,15 @@ module.exports = class Game {
     reply_gang() {
 
         let model = this._model;
+        let babei = this._status == 'babei';
 
-        if (this._gang.match(/^[mpsz]\d{4}$/)) {
+        if (! babei && this._gang.match(/^[mpsz]\d{4}$/)) {
             return this.delay(()=>this.gangzimo(), 0);
         }
 
-        for (let i = 1; i < 4; i++) {
-            let l = (model.lunban + i) % 4;
+        let p = babei ? 'z4' : this._gang[0] + this._gang.slice(-1);
+        for (let i = 1; i < this.seat_count; i++) {
+            let l = (model.lunban + i) % this.seat_count;
             let reply = this.get_reply(l);
             if (reply.hule && this.allow_hule(l)) {
                 if (this._rule['最大同時和了数'] == 1  && this._hule.length)
@@ -879,7 +928,6 @@ module.exports = class Game {
                 this._hule.push(l);
             }
             else {
-                let p = this._gang[0] + this._gang.slice(-1);
                 let shoupai = model.shoupai[l].clone().zimo(p);
                 if (Majiang.Util.xiangting(shoupai) == -1)
                                                 this._neng_rong[l] = false;
@@ -889,14 +937,14 @@ module.exports = class Game {
             return this.delay(()=>this.hule());
         }
 
-        this.delay(()=>this.gangzimo(), 0);
+        this.delay(()=>babei ? this.babeizimo() : this.gangzimo(), 0);
     }
 
     reply_hule() {
 
         let model = this._model;
 
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             model.defen[model.player_id[l]] += this._fenpei[l];
         }
         model.changbang = 0;
@@ -915,7 +963,7 @@ module.exports = class Game {
 
         let model = this._model;
 
-        for (let l = 0; l < 4; l++) {
+        for (let l = 0; l < this.seat_count; l++) {
             model.defen[model.player_id[l]] += this._fenpei[l];
         }
         model.changbang++;
@@ -930,6 +978,7 @@ module.exports = class Game {
 
     get_chi_mianzi(l) {
         let model = this._model;
+        if (this.seat_count == 3) return [];
         let d = '_+=-'[(4 + model.lunban - l) % 4];
         return Game.get_chi_mianzi(this._rule, model.shoupai[l],
                                    this._dapai + d, model.shan.paishu);
@@ -969,18 +1018,20 @@ module.exports = class Game {
         if (l == null) {
             let hupai = model.shoupai[model.lunban].lizhi
                      || this._status == 'gangzimo'
+                     || this._status == 'babeizimo'
                      || model.shan.paishu == 0;
             return Game.allow_hule(this._rule,
                                    model.shoupai[model.lunban], null,
                                    model.zhuangfeng, model.lunban, hupai);
         }
         else {
-            let p = (this._status == 'gang'
+            let p = (this._status == 'babei' ? 'z4' : this._status == 'gang'
                         ? this._gang[0] + this._gang.slice(-1)
                         : this._dapai
                     ) + '_+=-'[(4 + model.lunban - l) % 4];
             let hupai = model.shoupai[l].lizhi
                      || this._status == 'gang'
+                     || this._status == 'babei'
                      || model.shan.paishu == 0;
             return Game.allow_hule(this._rule,
                                    model.shoupai[l], p,
@@ -1064,7 +1115,7 @@ module.exports = class Game {
         if (shoupai.lizhi)     return false;
         if (! shoupai.menqian) return false;
 
-        if (! rule['ツモ番なしリーチあり'] && paishu < 4) return false;
+        if (! rule['ツモ番なしリーチあり'] && paishu < (rule['対局人数'] ?? 4)) return false;
         if (rule['トビ終了あり'] && defen < 1000)         return false;
 
         if (Majiang.Util.xiangting(shoupai) > 0) return false;

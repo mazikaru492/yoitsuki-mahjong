@@ -7,9 +7,10 @@ const Majiang = { Shoupai: require('./shoupai') };
 
 module.exports = class Shan {
 
-    static zhenbaopai(p) {
+    static zhenbaopai(p, rule) {
         if (! Majiang.Shoupai.valid_pai(p)) throw new Error(p);
         let s = p[0], n = + p[1] || 5;
+        if (rule?.['対局人数'] == 3 && s == 'm') return n == 1 ? 'm9' : 'm1';
         return s == 'z' ? (n < 5  ? s + (n % 4 + 1) : s + ((n - 4) % 3 + 5))
                         : s + (n % 9 + 1);
     }
@@ -22,6 +23,7 @@ module.exports = class Shan {
         let pai = [];
         for (let s of ['m','p','s','z']) {
             for (let n = 1; n <= (s == 'z' ? 7 : 9); n++) {
+                if (rule['対局人数'] == 3 && s == 'm' && n != 1 && n != 9) continue;
                 for (let i = 0; i < 4; i++) {
                     if (n == 5 && i < hongpai[s]) pai.push(s+0);
                     else                          pai.push(s+n);

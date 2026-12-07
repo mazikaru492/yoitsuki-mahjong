@@ -1,6 +1,20 @@
 const kanji = '一二三四五六七八九';
 const honors = '東南西北白發中';
 const spots = [[], [5], [1, 9], [1, 5, 9], [1, 3, 7, 9], [1, 3, 5, 7, 9], [1, 3, 4, 6, 7, 9], [1, 3, 4, 5, 6, 7, 9], [1, 2, 3, 4, 6, 7, 8, 9], [1, 2, 3, 4, 5, 6, 7, 8, 9]];
+const faces = new Map();
+
+export function doraFromIndicators(indicators, playerCount = 4) {
+  return new Set(indicators.map(([suit, digit]) => {
+    const n = Number(digit) || 5;
+    if (suit === 'm' && playerCount === 3) return n === 1 ? 'm9' : 'm1';
+    if (suit !== 'z') return suit + (n % 9 + 1);
+    return suit + (n <= 4 ? n % 4 + 1 : (n - 4) % 3 + 5);
+  }));
+}
+
+export function isDora(code, dora) {
+  return Boolean(dora && (code[1] === '0' || dora.has(code)));
+}
 
 export function tileName(code) {
   const [suit, digit] = code;
@@ -10,6 +24,11 @@ export function tileName(code) {
 }
 
 export function face(code) {
+  if (!faces.has(code)) faces.set(code, makeFace(code));
+  return faces.get(code);
+}
+
+function makeFace(code) {
   if (code === '__') return '';
   const [suit, digit] = code;
   const n = Number(digit) || 5;
@@ -19,12 +38,14 @@ export function face(code) {
   return `<span class="pips ${suit === 'p' ? 'circles' : 'bamboo'} size-${n}">${spots[n].map((s, i) => `<i class="p${s} ${digit === '0' || (n % 2 && i === Math.floor(n / 2)) ? 'red' : ''}"></i>`).join('')}</span>`;
 }
 
-export function tile(code, extra = '') {
+export function tile(code, extra = '', dora) {
   if (code === '__') return '<span class="tile back" aria-hidden="true"></span>';
-  return `<span class="tile ${code[1] === '0' ? 'aka' : ''} ${extra}" title="${tileName(code)}" aria-label="${tileName(code)}" role="img">${face(code)}</span>`;
+  const glow = isDora(code, dora);
+  const name = tileName(code) + (glow ? '・ドラ' : '');
+  return `<span class="tile ${code[1] === '0' ? 'aka' : ''} ${extra} ${glow ? 'dora-tile' : ''}" title="${name}" aria-label="${name}" role="img">${face(code)}</span>`;
 }
 
-export function meld(code) {
+export function meld(code, dora) {
   const [suit, ...marks] = code;
   const tiles = [];
   for (const mark of marks) {
@@ -32,13 +53,13 @@ export function meld(code) {
     else if (/[0-9]/.test(mark)) tiles.push({ code: suit + mark, turned: false });
     else if (tiles.length) tiles.at(-1).turned = true;
   }
-  return `<span class="meld">${tiles.map(item => tile(item.code, item.turned ? 'called' : '')).join('')}</span>`;
+  return `<span class="meld">${tiles.map(item => tile(item.code, item.turned ? 'called' : '', dora)).join('')}</span>`;
 }
 
-export function handFromString(value) {
+export function handFromString(value, dora) {
   if (!value) return '';
   const [initial, ...sets] = value.split(',');
   const tiles = [...initial.matchAll(/([mpsz])(\d+)/g)]
-    .flatMap(([, suit, digits]) => [...digits].map(digit => tile(suit + digit)));
-  return tiles.join('') + sets.filter(Boolean).map(meld).join('');
+    .flatMap(([, suit, digits]) => [...digits].map(digit => tile(suit + digit, '', dora)));
+  return tiles.join('') + sets.filter(Boolean).map(code => meld(code, dora)).join('');
 }

@@ -56,21 +56,61 @@ test('a lobby fills three open seats with CPU players when enabled', async () =>
   assert.equal(started.view.game.remaining, 69);
 });
 
+test('sync returns only timing for a known version and the full view after a change', async () => {
+  const key = token();
+  const { view } = await request({ op: 'create', token: key, mode: 'east', cpu: true, name: 'プレイヤー' });
+  const input = { code: view.code, token: key };
+  const sync = knownVersion => request({ ...input, op: 'sync', knownVersion });
+  const same = await sync(view.version);
+  assert.equal(same.status, 200);
+  assert.deepEqual(same.view, { unchanged: true, serverTime: same.view.serverTime, deadline: null });
+  assert.equal((await request({ ...input, token: token(), op: 'sync', knownVersion: view.version })).status, 403);
+
+  await request({ ...input, op: 'start' });
+  const updated = await sync(view.version);
+  assert(updated.view.version > view.version);
+  assert.equal(updated.view.game.seats.length, 4);
+});
+
+test('sanma rooms have three seats and fill only two vacancies with CPU players', async () => {
+  const keys = Array.from({ length: 4 }, token);
+  const create = (key, cpu) => request({ op: 'create', token: key, mode: 'east', cpu, name: 'プレイヤー', playerCount: 3 });
+  const { view: lobby } = await create(keys[0], false);
+  const post = (id, op) => request({ token: keys[id], code: lobby.code, op, name: `参加者 ${id}` });
+  assert.equal(lobby.players.length, 3);
+  assert.equal((await post(0, 'start')).status, 409);
+  assert.equal((await post(1, 'join')).status, 200);
+  assert.equal((await post(2, 'join')).status, 200);
+  assert.equal((await post(3, 'join')).status, 409);
+  const { view } = await post(0, 'start');
+  assert.equal(view.game.seats.length, 3);
+  assert.deepEqual(view.game.scores, [35000, 35000, 35000]);
+  assert.equal(view.game.remaining, 54);
+  const { view: cpuLobby } = await create(keys[0], true);
+  const { view: started } = await request({ op: 'start', token: keys[0], code: cpuLobby.code });
+  assert.equal(started.players.filter(player => player.cpu).length, 2);
+});
+
 for (const mode of ['east', 'south']) {
-  test(`${mode} match finishes with CPU decisions across serialized room updates`, () => {
-    const players = Array.from({ length: 4 }, (_, i) => ({ name: `CPU ${i + 1}`, cpu: true }));
-    const room = { game: startGame(players, mode), players, phaseAt: 0, deadline: 0 };
-    assert.equal(room.game._rule['場数'], mode === 'east' ? 1 : 2);
-    let now = 0;
-    for (let i = 0; i < 3300 && room.game._status !== 'jieju'; i++) {
-      now += 1000;
-      room.game = restoreGame(JSON.parse(JSON.stringify(room.game)));
-      assert(advance(room, now));
-    }
-    const final = publicGame(room.game, 0);
-    assert.deepEqual([...final.finish.ranks].sort(), [1, 2, 3, 4]);
-    assert.equal(final.scores.reduce((total, points) => total + points, 0), 100000);
-  });
+  for (const playerCount of [4, 3]) {
+    test(`${playerCount}-player ${mode} match finishes with CPU decisions across serialized room updates`, () => {
+      const players = Array.from({ length: playerCount }, (_, i) => ({ name: `CPU ${i + 1}`, cpu: true }));
+      const room = { game: startGame(players, mode), players, phaseAt: 0, deadline: 0 };
+      assert.equal(room.game._rule['場数'], mode === 'east' ? 1 : 2);
+      let now = 0;
+      for (let i = 0; i < 3300 && room.game._status !== 'jieju'; i++) {
+        now += 1000;
+        room.game = restoreGame(JSON.parse(JSON.stringify(room.game)));
+        assert(advance(room, now));
+        const game = publicGame(room.game, 0);
+        assert(game.hand.tiles.every(tile => playerCount === 4 || !/^m[0-8]$/.test(tile) || tile === 'm1'));
+        assert(game.handNumber <= playerCount);
+      }
+      const final = publicGame(room.game, 0);
+      assert.deepEqual([...final.finish.ranks].sort(), players.map((_, i) => i + 1));
+      assert.equal(final.scores.reduce((total, points) => total + points, 0), playerCount === 3 ? 105000 : 100000);
+    });
+  }
 }
 
 test('server action validation distinguishes a riichi discard from a normal discard', () => {

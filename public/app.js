@@ -1,4 +1,4 @@
-import { face, handFromString, meld, tile, tileName } from './tiles.js';
+import { doraFromIndicators, face, handFromString, isDora, meld, tile, tileName } from './tiles.js';
 
 const root = document.querySelector('#app');
 const notice = document.querySelector('#notice');
@@ -13,7 +13,7 @@ const touchMode = matchMedia('(any-pointer: coarse)');
 const tableDetail = document.querySelector('#table-detail');
 const tableDetailBody = tableDetail.querySelector('.table-detail-body');
 const winds = ['東', '南', '西', '北'];
-const labels = { chi: 'チー', pon: 'ポン', kan: 'カン', ron: 'ロン', tsumo: 'ツモ', abort: '九種九牌', pass: 'スキップ' };
+const labels = { chi: 'チー', pon: 'ポン', kan: 'カン', north: '北抜き', ron: 'ロン', tsumo: 'ツモ', abort: '九種九牌', pass: 'スキップ' };
 const ronReasons = {
   'own-discard': 'フリテン（待ち牌を自分で捨てています）',
   temporary: '同巡フリテン（この巡にアガリ牌を見逃しました）',
@@ -21,6 +21,7 @@ const ronReasons = {
   'no-yaku': '役なし（ロンには役が必要です）',
 };
 const modeLabel = mode => mode === 'east' ? '東風戦' : '半荘戦';
+const tableLabel = () => `${room.players.length === 3 ? '三麻' : '四麻'} ${modeLabel(room.mode)}`;
 const number = new Intl.NumberFormat('ja-JP');
 const escape = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const cleanCode = value => value.trim().toUpperCase().replace(/[\s-]/g, '');
@@ -31,7 +32,7 @@ const preferences = {
   name: localStorage.getItem('yoitsuki-name') || '',
   sound: localStorage.getItem('yoitsuki-sound') === 'on',
   largeTiles: localStorage.getItem('yoitsuki-large-tiles') === 'on',
-  mode: 'east', cpu: true, code: codePattern.test(invite) ? invite : '',
+  mode: 'east', playerCount: 4, cpu: true, code: codePattern.test(invite) ? invite : '',
 };
 let room = null;
 let token = null;
@@ -43,6 +44,8 @@ let busy = false;
 let lastError = '';
 let localDeadline = 0;
 let handGesture;
+let countdown;
+let tableMarkup;
 let poll;
 let noticeTimeout;
 let soundContext;
@@ -92,9 +95,17 @@ async function api(op, input = {}) {
 function setRoom(next) {
   const old = room;
   if (old && next.version < old.version) return;
-  room = next;
   localDeadline = next.deadline == null ? 0 : performance.now() + next.deadline - next.serverTime;
+  if (next.unchanged) {
+    if (lastError) {
+      lastError = '';
+      render();
+    }
+    return;
+  }
+  room = next;
   if (old?.game?.phase !== next.game?.phase) {
+    cancelHandDrag();
     selection = null;
     riichiMode = false;
     callPicker = null;
@@ -116,14 +127,10 @@ function setRoom(next) {
     else if (next.game?.finish) announcement.textContent = '対局が終了しました。';
     else announcement.textContent = '';
   }
-  // Other players' replies can change the version without changing this player's controls.
-  // Keep those buttons in place so a poll cannot replace one mid-tap.
-  const sameControls = old?.game && next.game && old.game.phase === next.game.phase
-    && old.game.ronBlock === next.game.ronBlock
-    && JSON.stringify(old.game.options) === JSON.stringify(next.game.options);
-  if ((old?.version !== next.version && !sameControls) || lastError) {
+  if (old?.version !== next.version || lastError) {
     lastError = '';
     render();
+    if (tableDetail.open) updateTableDetail();
   }
 }
 
@@ -170,9 +177,10 @@ function schedulePoll(delay) {
     if (generation !== sessionGeneration) return;
     if (!busy && (!document.hidden || !room.game)) {
       try {
-        const next = await api('sync');
+        const knownVersion = room.version;
+        const next = await api('sync', { knownVersion });
         if (generation !== sessionGeneration || room?.code !== currentCode) return;
-        if (!busy) setRoom(next);
+        if (!busy && (!next.unchanged || room.version === knownVersion)) setRoom(next);
       } catch (error) {
         if (generation !== sessionGeneration || room?.code !== currentCode) return;
         if (error.status === 404 || error.status === 403) {
@@ -374,7 +382,7 @@ function playGameSound(previous, game) {
     cue = 'deal';
   } else if (game.seats.some((seat, i) => seat.riichi && !previous.seats[i].riichi)) {
     cue = 'riichi';
-  } else if (game.seats.some((seat, i) => seat.melds.join(',') !== previous.seats[i].melds.join(','))) {
+  } else if (game.status === 'babei' || game.seats.some((seat, i) => seat.north !== previous.seats[i].north || seat.melds.join(',') !== previous.seats[i].melds.join(','))) {
     cue = 'call';
   } else if (game.seats.some((seat, i) => seat.river.length > previous.seats[i].river.length)) {
     cue = 'discard';
@@ -392,14 +400,14 @@ function lobbyArt() {
     <span class="art-tile art-tile-one">${tile('p1')}</span>
     <span class="art-tile art-tile-two">${tile('z1')}</span>
     <span class="art-tile art-tile-three">${tile('m5')}</span>
-    <div class="art-caption"><span>四人打ち</span><span class="art-stamp">雀<br>卓</span></div>
+    <div class="art-caption"><span>三麻・四麻</span><span class="art-stamp">雀<br>卓</span></div>
   </div>`;
 }
 
 function home() {
   const create = preferences.tab === 'create';
   return `<section class="lobby">
-    <div class="masthead"><p class="eyebrow"><span></span> 四人打ちリーチ麻雀</p><h1>宵月<span>麻雀</span></h1><p class="intro">友達を誘って、ひと卓囲もう。</p></div>
+    <div class="masthead"><p class="eyebrow"><span></span> 三人・四人打ちリーチ麻雀</p><h1>宵月<span>麻雀</span></h1><p class="intro">友達を誘って、ひと卓囲もう。</p></div>
     ${lobbyArt()}
     <section class="entry-panel" aria-label="卓の作成と入室">
       <div class="entry-tabs" aria-label="操作を選ぶ">
@@ -408,7 +416,11 @@ function home() {
       </div>
       <form id="entry-form" class="entry-form">
         <label class="field">表示名<input name="name" maxlength="32" placeholder="名前を入力" autocomplete="nickname" required value="${escape(preferences.name)}"></label>
-        ${create ? `<fieldset class="mode-field"><legend>対局形式</legend><div class="mode-picks">
+        ${create ? `<fieldset class="mode-field"><legend>対局人数</legend><div class="mode-picks">
+          <label><input type="radio" name="playerCount" value="4" ${preferences.playerCount === 4 ? 'checked' : ''}><span><b>四人麻雀</b></span></label>
+          <label><input type="radio" name="playerCount" value="3" ${preferences.playerCount === 3 ? 'checked' : ''}><span><b>三人麻雀</b></span></label>
+        </div></fieldset>
+        <fieldset class="mode-field"><legend>対局形式</legend><div class="mode-picks">
           <label><input type="radio" name="mode" value="east" ${preferences.mode === 'east' ? 'checked' : ''}><span><b>東風戦</b><small>東場</small></span></label>
           <label><input type="radio" name="mode" value="south" ${preferences.mode === 'south' ? 'checked' : ''}><span><b>半荘戦</b><small>東場・南場</small></span></label>
         </div></fieldset>
@@ -424,40 +436,42 @@ function home() {
 
 function waiting() {
   const occupied = room.players.filter(Boolean).length;
+  const capacity = room.players.length;
   const isHost = room.host === room.id;
   return `<section class="waiting">
-    <div class="waiting-title"><p class="eyebrow"><span></span> ${modeLabel(room.mode)}</p><h1>対局待ち</h1><p class="intro">${lastError || `${occupied} / 4 人が着席中`}</p></div>
+    <div class="waiting-title"><p class="eyebrow"><span></span> ${tableLabel()}</p><h1>対局待ち</h1><p class="intro">${lastError || `${occupied} / ${capacity} 人が着席中`}</p></div>
     <div class="seat-list">${room.players.map((player, i) => `<div class="lobby-seat ${player ? 'occupied' : ''}"><span class="seat-icon">${player ? escape([...player.name][0]) : '・'}</span><span><b>${player ? escape(player.name) : '空席'}</b><small>${i === room.host ? '部屋主' : i === room.id ? 'あなた' : player ? '着席済み' : '参加待ち'}</small></span></div>`).join('')}</div>
     <div class="invite-card"><label class="field" for="room-code">卓コード</label>
       <div class="invite-row"><input id="room-code" class="room-code" readonly value="${escape(room.code)}" aria-label="卓コード"><button type="button" class="secondary" data-action="copy-code">コピー</button></div>
       <button type="button" class="quiet" data-action="copy">招待リンクをコピー</button>
     </div>
-    <div class="waiting-actions"><button type="button" class="quiet" data-action="home">退室する</button>${isHost ? `<button type="button" class="primary" data-action="start" ${!room.cpuAllowed && occupied < 4 ? 'disabled' : ''}>対局開始</button>` : '<span class="dim">部屋主の開始操作を待っています</span>'}</div>
-    ${room.cpuAllowed && occupied < 4 ? '<p class="dim waiting-note">対局開始時に空席へCPUが入ります。</p>' : ''}
+    <div class="waiting-actions"><button type="button" class="quiet" data-action="home">退室する</button>${isHost ? `<button type="button" class="primary" data-action="start" ${!room.cpuAllowed && occupied < capacity ? 'disabled' : ''}>対局開始</button>` : '<span class="dim">部屋主の開始操作を待っています</span>'}</div>
+    ${room.cpuAllowed && occupied < capacity ? '<p class="dim waiting-note">対局開始時に空席へCPUが入ります。</p>' : ''}
   </section>`;
 }
 
-function opponent(seat, position) {
+function opponent(seat, position, dora) {
   const player = room.players[seat.id];
   const current = room.game.current === seat.id && !room.game.result && !room.game.finish;
   return `<div class="player player-${position} ${current ? 'active-player' : ''}">
     <div class="seat-name"><span class="wind ${seat.wind === 0 ? 'east-wind' : ''}">${winds[seat.wind]}</span><span class="player-name">${escape(player.name)}</span>${seat.id === room.id ? '<small>自分</small>' : player.cpu ? '<small>CPU</small>' : ''}</div>
     <div class="seat-score">${number.format(room.game.scores[seat.id])}${seat.riichi ? '<span class="riichi-state">立直</span>' : ''}</div>
+    ${seat.north ? `<div class="north-count" aria-label="抜きドラの北 ${seat.north}枚">北 ×${seat.north}</div>` : ''}
     ${position !== 'self' ? `<div class="opponent-hand" aria-label="手牌${seat.count}枚">${'<i></i>'.repeat(seat.count)}</div>` : ''}
-    ${position !== 'self' && seat.melds.length ? `<div class="opponent-melds">${seat.melds.map(meld).join('')}</div>` : ''}
+    ${position !== 'self' && seat.melds.length ? `<div class="opponent-melds">${seat.melds.map(code => meld(code, dora)).join('')}</div>` : ''}
   </div>`;
 }
 
-function riverTiles(seat) {
+function riverTiles(seat, dora) {
   const { last } = room.game;
   return seat.river.map((code, i) => {
     const classes = [code.includes('*') ? 'declared' : '', /[+=-]$/.test(code) ? 'taken' : '', last?.l === seat.wind && i === seat.river.length - 1 ? 'last-tile' : ''];
-    return `<span class="river-slot ${classes.join(' ')}">${tile(code.slice(0, 2))}</span>`;
+    return `<span class="river-slot ${classes.join(' ')}">${tile(code.slice(0, 2), '', dora)}</span>`;
   }).join('');
 }
 
-function river(seat, position) {
-  return `<div class="river river-${position}" aria-label="${winds[seat.wind]}家の捨て牌">${riverTiles(seat)}</div>`;
+function river(seat, position, dora) {
+  return `<div class="river river-${position}" aria-label="${winds[seat.wind]}家の捨て牌">${riverTiles(seat, dora)}</div>`;
 }
 
 function updateTableDetail() {
@@ -466,6 +480,7 @@ function updateTableDetail() {
   const scroll = tableDetailBody.scrollTop;
   // Use the settled totals on result screens and current totals while playing.
   const scores = game.result?.scoresAfter ?? game.scores;
+  const dora = doraFromIndicators(game.dora, game.seats.length);
   const summary = `<p class="detail-summary">卓 ${room.code}・${winds[game.round]}${game.handNumber}局・${game.honba}本場・供託${game.sticks}・山${game.remaining}枚</p>`;
   tableDetailBody.innerHTML = summary + game.seats.map(seat => {
     const player = room.players[seat.id];
@@ -475,13 +490,13 @@ function updateTableDetail() {
     return `<section class="detail-seat" aria-label="${winds[seat.wind]}家">
       <h2>${winds[seat.wind]} ${escape(player.name)}${seat.riichi ? '<span class="riichi-state">立直</span>' : ''}</h2>
       <p>${score}<span>${difference}</span></p>
-      <div class="detail-river" aria-label="捨て牌">${riverTiles(seat) || '<span class="dim">捨て牌なし</span>'}</div>
+      <div class="detail-river" aria-label="捨て牌">${riverTiles(seat, dora) || '<span class="dim">捨て牌なし</span>'}</div>
     </section>`;
   }).join('');
   tableDetailBody.scrollTop = scroll;
 }
 
-function personalHand(game) {
+function personalHand(game, dora) {
   const { hand, options } = game;
   const legal = riichiMode ? options.riichi : options.discard;
   const tiles = [...hand.tiles, ...(hand.drawn ? [hand.drawn] : [])];
@@ -489,13 +504,14 @@ function personalHand(game) {
     const drawn = hand.drawn && i === tiles.length - 1;
     const discard = drawn ? `${code}_` : code;
     const canPlay = legal?.includes(discard);
-    return `<button type="button" class="tile hand-tile ${drawn ? 'drawn' : ''} ${code[1] === '0' ? 'aka' : ''} ${selection?.index === i ? 'chosen' : ''}" data-action="tile" data-index="${i}" data-value="${discard}" aria-label="${tileName(code)}${drawn ? '・ツモ牌' : ''}" aria-pressed="${selection?.index === i}" ${canPlay ? '' : 'disabled'}>${face(code)}</button>`;
-  }).join('')}</div>${hand.melds.length ? `<div class="my-melds" aria-label="自分の副露">${hand.melds.map(meld).join('')}</div>` : ''}</div>`;
+    const glow = isDora(code, dora);
+    return `<button type="button" class="tile hand-tile ${drawn ? 'drawn' : ''} ${code[1] === '0' ? 'aka' : ''} ${glow ? 'dora-tile' : ''} ${selection?.index === i ? 'chosen' : ''}" data-action="tile" data-index="${i}" data-value="${discard}" aria-label="${tileName(code)}${drawn ? '・ツモ牌' : ''}${glow ? '・ドラ' : ''}" aria-pressed="${selection?.index === i}" ${canPlay ? '' : 'disabled'}>${face(code)}</button>`;
+  }).join('')}</div>${hand.melds.length ? `<div class="my-melds" aria-label="自分の副露">${hand.melds.map(code => meld(code, dora)).join('')}</div>` : ''}</div>`;
 }
 
-function controls(game) {
+function controls(game, dora) {
   const opts = game.options;
-  const choose = ['tsumo', 'ron', 'kan', 'pon', 'chi', 'abort', 'pass'].filter(kind => opts[kind]);
+  const choose = ['tsumo', 'ron', 'north', 'kan', 'pon', 'chi', 'abort', 'pass'].filter(kind => opts[kind]);
   const choiceButton = kind => {
     const label = kind === 'pass' && opts.ron ? 'ロン見逃し' : labels[kind];
     const style = kind === 'ron' ? 'primary ron-action' : kind === 'tsumo' ? 'primary' : kind === 'pass' ? 'quiet' : 'secondary';
@@ -508,7 +524,7 @@ function controls(game) {
   const discard = opts.discard ? `<button type="button" class="primary" data-action="discard" ${selection ? '' : 'disabled'}>${riichiMode ? 'リーチ宣言' : '打牌'}</button>` : '';
   const currentSeat = game.seats.find(seat => seat.id === game.current);
   let hint = lastError || (currentSeat && !game.result && !game.finish
-    ? `${winds[currentSeat.wind]}家${game.status === 'dapai' ? 'の打牌' : game.status === 'gang' ? 'のカン' : 'の手番'}`
+    ? `${winds[currentSeat.wind]}家${game.status === 'dapai' ? 'の打牌' : game.status === 'gang' ? 'のカン' : game.status === 'babei' ? 'の北抜き' : 'の手番'}`
     : '進行を待っています');
   let state = '';
   if (opts.ron) { hint = 'ロン可能'; state = 'can-ron'; }
@@ -524,99 +540,140 @@ function controls(game) {
   if (otherCallsOpen && otherCalls.length) {
     picker = `<div class="call-picker"><strong>鳴き方を選択</strong>${otherCalls.map(choiceButton).join('')}${back}</div>`;
   } else if (Array.isArray(meldChoices)) {
-    picker = `<div class="call-picker"><strong>${labels[callPicker]}する組み合わせ</strong>${meldChoices.map(code => `<button class="secondary" type="button" data-action="meld" data-value="${code}">${meld(code)}</button>`).join('')}${back}</div>`;
+    picker = `<div class="call-picker"><strong>${labels[callPicker]}する組み合わせ</strong>${meldChoices.map(code => `<button class="secondary" type="button" data-action="meld" data-value="${code}">${meld(code, dora)}</button>`).join('')}${back}</div>`;
   }
-  const target = offer ? `<span class="ron-target">${winds[offer.wind]}家 ${tile(offer.code)}${offer.kan ? ' 槍槓' : ''}</span>` : '';
+  const target = offer ? `<span class="ron-target">${winds[offer.wind]}家 ${tile(offer.code, '', dora)}${offer.label ? ` ${offer.label}` : ''}</span>` : '';
   return `<div class="turn-controls ${state}"><div class="turn-info"><div class="turn-hint"><strong>${hint}</strong>${target}${opts.discard || opts.pass ? '<span id="countdown" class="countdown"></span>' : ''}</div>${selected}${reason ? `<p class="ron-reason">${reason}</p>` : ''}</div><div class="game-actions">${riichi}${actions}${discard}</div>${picker}</div>`;
 }
 
 function ronOffer(game) {
+  if (game.status === 'babei' && game.call) return { wind: game.call.l, code: 'z4', label: '北抜き' };
   if (game.status === 'gang' && game.call) {
-    return { wind: game.call.l, code: game.call.m[0] + game.call.m.at(-1), kan: true };
+    return { wind: game.call.l, code: game.call.m[0] + game.call.m.at(-1), label: '槍槓' };
   }
   if (game.last) return { wind: game.last.l, code: game.last.p.slice(0, 2) };
 }
 
-function resultPanel(game) {
+function resultPanel(game, dora) {
   if (game.finish) {
     const places = room.players.map((player, id) => ({ player, id, rank: game.finish.ranks[id], points: game.finish.points[id] })).sort((a, b) => a.rank - b.rank);
-    return `<section class="result-panel" aria-label="最終順位"><p class="eyebrow"><span></span> ${modeLabel(room.mode)} 終了</p><h2>最終順位</h2>${places.map(({ player, id, rank, points }) => `<div class="result-row"><b>${rank}位</b><span>${escape(player.name)}${id === room.id ? '（自分）' : ''}</span><strong>${number.format(game.scores[id])}</strong><small>${Number(points) > 0 ? '+' : ''}${points}</small></div>`).join('')}<button class="primary result-button" data-action="home">ロビーへ戻る</button></section>`;
+    return `<section class="result-panel" aria-label="最終順位"><p class="eyebrow"><span></span> ${tableLabel()} 終了</p><h2>最終順位</h2>${places.map(({ player, id, rank, points }) => `<div class="result-row"><b>${rank}位</b><span>${escape(player.name)}${id === room.id ? '（自分）' : ''}</span><strong>${number.format(game.scores[id])}</strong><small>${Number(points) > 0 ? '+' : ''}${points}</small></div>`).join('')}<button class="primary result-button" data-action="home">ロビーへ戻る</button></section>`;
   }
   if (!game.result) return '';
   const result = game.result;
   const win = game.status === 'hule';
   const winner = win ? room.players[game.seats[result.l].id] : null;
   const title = win ? `${result.baojia == null ? 'ツモ' : 'ロン'}　${escape(winner.name)}` : escape(result.name);
+  const winningDora = result.fubaopai?.length ? new Set([...dora, ...doraFromIndicators(result.fubaopai, game.seats.length)]) : dora;
   return `<section class="result-panel" aria-label="局の結果"><p class="eyebrow"><span></span> ${winds[game.round]}${game.handNumber}局 結果</p><h2>${title}</h2>
-    ${win ? `<p class="win-score"><strong>${number.format(result.defen)} <small>点</small></strong><span>${result.damanguan ? '役満' : `${result.fanshu}翻 ${result.fu}符`}</span></p><div class="result-hand">${handFromString(result.shoupai)}</div><p class="yaku-list">${result.hupai.map(yaku => escape(yaku.name)).join('・')}</p>${result.fubaopai?.length ? `<div class="ura"><span>裏ドラ表示</span>${result.fubaopai.map(p => tile(p)).join('')}</div>` : ''}` :
-    `<div class="draw-hands">${result.shoupai.map((hand, wind) => hand ? `<div><strong>${winds[wind]}家</strong><span>${handFromString(hand)}</span></div>` : '').join('')}</div>`}
+    ${win ? `<p class="win-score"><strong>${number.format(result.defen)} <small>点</small></strong><span>${result.damanguan ? '役満' : `${result.fanshu}翻 ${result.fu}符`}</span></p><div class="result-hand">${handFromString(result.shoupai, winningDora)}</div><p class="yaku-list">${result.hupai.map(yaku => escape(yaku.name)).join('・')}</p>${result.fubaopai?.length ? `<div class="ura"><span>裏ドラ表示</span>${result.fubaopai.map(p => tile(p)).join('')}</div>` : ''}` :
+    `<div class="draw-hands">${result.shoupai.map((hand, wind) => hand ? `<div><strong>${winds[wind]}家</strong><span>${handFromString(hand, dora)}</span></div>` : '').join('')}</div>`}
     ${game.seats.map(seat => `<div class="result-row"><b>${winds[seat.wind]}</b><span>${escape(room.players[seat.id].name)}</span><strong>${number.format(result.scoresAfter[seat.id])}</strong><small class="${result.fenpei[seat.wind] > 0 ? 'plus' : ''}">${result.fenpei[seat.wind] > 0 ? '+' : ''}${number.format(result.fenpei[seat.wind])}</small></div>`).join('')}
     ${game.options.next ? '<button class="primary result-button" data-action="next">次へ</button>' : '<p class="dim">他の参加者を待っています</p>'}
   </section>`;
 }
 
-function table() {
+function tablePositions() {
+  return room.players.length === 3 ? ['self', 'right', 'left'] : ['self', 'right', 'top', 'left'];
+}
+
+function tableRegions() {
   const game = room.game;
-  const relative = [
-    [game.wind, 'self'], [(game.wind + 1) % 4, 'right'],
-    [(game.wind + 2) % 4, 'top'], [(game.wind + 3) % 4, 'left'],
-  ];
-  return `<section class="match" aria-label="麻雀卓">
-    <div class="match-bar"><div><b>${modeLabel(room.mode)}</b><span>卓 ${room.code}</span></div>
+  const dora = doraFromIndicators(game.dora, game.seats.length);
+  const relative = tablePositions().map((position, i) => [(game.wind + i) % game.seats.length, position]);
+  const players = Object.fromEntries(relative.map(([seat, position]) => [`.player-${position}`, opponent(game.seats[seat], position, dora)]));
+  const rivers = Object.fromEntries(relative.map(([seat, position]) => [`.river-${position}`, river(game.seats[seat], position, dora)]));
+  return {
+    '.match-bar': `<div class="match-bar"><div><b>${tableLabel()}</b><span>卓 ${room.code}</span></div>
       <div class="match-tools">
         <button type="button" class="quiet size-toggle" data-action="tile-size" aria-pressed="${preferences.largeTiles}">牌を拡大</button>
         <button type="button" class="quiet" data-action="home">ロビーへ</button>
       </div>
-    </div>
-    <div class="board">
-      ${relative.map(([seat, position]) => opponent(game.seats[seat], position)).join('')}
-      <div class="rivers">${relative.map(([seat, position]) => river(game.seats[seat], position)).join('')}
-        <button type="button" class="center" data-action="table-detail" aria-haspopup="dialog" aria-controls="table-detail">
+    </div>`,
+    ...players,
+    ...rivers,
+    '.center': `<button type="button" class="center" data-action="table-detail" aria-haspopup="dialog" aria-controls="table-detail">
           <span class="round-name">${winds[game.round]}<em>${game.handNumber}</em>局</span><span class="round-detail">${game.honba} 本場 <span>供託 ${game.sticks}</span></span>
           <span class="dora"><span>ドラ<span class="dora-label-suffix">表示牌</span></span> ${game.dora.map(code => tile(code)).join('')}</span><span class="remaining">山 <b>${game.remaining}</b> 枚</span>
           <span class="detail-link">捨て牌・点差</span>
-        </button>
-      </div>
-      ${resultPanel(game)}
-      <div class="table-controls">${personalHand(game)}${controls(game)}</div>
+        </button>`,
+    '.table-result': `<div class="table-result">${resultPanel(game, dora)}</div>`,
+    '.hand-area': personalHand(game, dora),
+    '.turn-controls': controls(game, dora),
+  };
+}
+
+function table(regions) {
+  const positions = tablePositions();
+  return `<section class="match ${positions.length === 3 ? 'sanma' : ''}" aria-label="麻雀卓">
+    ${regions['.match-bar']}
+    <div class="board">
+      ${positions.map(position => regions[`.player-${position}`]).join('')}
+      <div class="rivers">${positions.map(position => regions[`.river-${position}`]).join('')}${regions['.center']}</div>
+      ${regions['.table-result']}
+      <div class="table-controls">${regions['.hand-area']}${regions['.turn-controls']}</div>
     </div>
   </section>`;
 }
 
 function render() {
   const focused = document.activeElement;
-  const handScroll = root.querySelector('.hand-area')?.scrollLeft || 0;
-  const rivers = [...root.querySelectorAll('.river')].map(river => ({
-    top: river.scrollTop, count: river.childElementCount,
-    atEnd: river.scrollHeight - river.clientHeight - river.scrollTop <= 8,
-  }));
   const focus = focused?.dataset.action && root.contains(focused)
     ? { action: focused.dataset.action, value: focused.dataset.value, index: focused.dataset.index } : null;
   document.body.classList.toggle('in-match', Boolean(room?.game));
   document.body.classList.toggle('large-tiles', preferences.largeTiles);
-  root.innerHTML = room?.game ? table() : room ? waiting() : home();
-  updateInstallButton();
-  const handArea = root.querySelector('.hand-area');
-  if (handArea) handArea.scrollLeft = handScroll;
-  root.querySelectorAll('.river').forEach((river, i) => {
-    const old = rivers[i];
-    if (!old || (old.atEnd && river.childElementCount > old.count)) river.scrollTop = river.scrollHeight;
-    else if (river.childElementCount >= old.count) river.scrollTop = old.top;
-  });
-  if (focus) {
+  if (room?.game) {
+    const regions = tableRegions();
+    if (tableMarkup) {
+      const scrollPositions = [];
+      for (const [selector, markup] of Object.entries(regions)) {
+        if (markup === tableMarkup[selector]) continue;
+        const element = root.querySelector(selector);
+        if (selector === '.hand-area') {
+          cancelHandDrag();
+          scrollPositions.push({ selector, left: element.scrollLeft });
+        } else if (selector.startsWith('.river-')) {
+          const top = element.scrollTop;
+          scrollPositions.push({
+            selector, top, count: element.childElementCount,
+            atEnd: element.scrollHeight - element.clientHeight - top <= 8,
+          });
+        }
+      }
+      for (const [selector, markup] of Object.entries(regions)) {
+        if (markup !== tableMarkup[selector]) root.querySelector(selector).outerHTML = markup;
+      }
+      for (const { selector, left, top, count, atEnd } of scrollPositions) {
+        const element = root.querySelector(selector);
+        if (left !== undefined) element.scrollLeft = left;
+        else if (atEnd && element.childElementCount > count) element.scrollTop = element.scrollHeight;
+        else if (element.childElementCount >= count) element.scrollTop = top;
+      }
+    } else {
+      root.innerHTML = table(regions);
+      for (const river of root.querySelectorAll('.river')) river.scrollTop = river.scrollHeight;
+    }
+    tableMarkup = regions;
+  } else {
+    tableMarkup = null;
+    root.innerHTML = room ? waiting() : home();
+    updateInstallButton();
+  }
+  if (focus && !focused.isConnected) {
     [...root.querySelectorAll('[data-action]')].find(el => el.dataset.action === focus.action && el.dataset.index === focus.index && el.dataset.value === focus.value)?.focus({ preventScroll: true });
   }
-  if (tableDetail.open) updateTableDetail();
+  countdown = root.querySelector('#countdown');
   updateTimer();
 }
 
 function updateTimer() {
-  const countdown = document.querySelector('#countdown');
-  if (countdown && localDeadline) {
+  if (!document.hidden && countdown && localDeadline) {
     const seconds = Math.max(0, Math.ceil((localDeadline - performance.now()) / 1000));
     const label = `残り ${seconds}秒`;
-    if (countdown.textContent !== label) countdown.textContent = label;
-    countdown.classList.toggle('urgent', seconds <= 4);
+    if (countdown.textContent !== label) {
+      countdown.textContent = label;
+      countdown.classList.toggle('urgent', seconds <= 4);
+    }
   }
 }
 
@@ -625,6 +682,7 @@ root.addEventListener('input', event => {
   if (input.name === 'name') preferences.name = input.value;
   if (input.name === 'code') preferences.code = input.value;
   if (input.name === 'mode') preferences.mode = input.value;
+  if (input.name === 'playerCount') preferences.playerCount = Number(input.value);
   if (input.name === 'cpu') preferences.cpu = input.checked;
 });
 
@@ -638,24 +696,104 @@ root.addEventListener('submit', event => {
     const code = cleanCode(preferences.code);
     if (!codePattern.test(code)) { error.textContent = '8文字の卓コードを入力してください。'; return; }
     enter('join', { name, code });
-  } else enter('create', { name, mode: preferences.mode, cpu: preferences.cpu });
+  } else enter('create', { name, mode: preferences.mode, playerCount: preferences.playerCount, cpu: preferences.cpu });
 });
 
 document.addEventListener('pointerdown', event => {
-  if (!event.isPrimary) return;
+  if (!event.isPrimary || event.button !== 0) return;
+  cancelHandDrag();
   const area = event.target.closest('.hand-area');
-  handGesture = area ? { area, id: event.pointerId, x: event.clientX, y: event.clientY, scroll: area.scrollLeft } : null;
+  const button = !busy && event.target.closest('.hand-tile:not(:disabled)');
+  handGesture = area ? {
+    area, button, id: event.pointerId, x: event.clientX, y: event.clientY,
+    scroll: area.scrollLeft, phase: room?.game?.phase,
+  } : null;
 }, { passive: true });
 
-function trackHandGesture(event) {
-  if (!handGesture || handGesture.id !== event.pointerId) return;
-  const distance = Math.hypot(event.clientX - handGesture.x, event.clientY - handGesture.y);
-  if (event.type === 'pointercancel' || distance >= 8) handGesture.moved = true;
+function dropTarget(x, y) {
+  return document.elementFromPoint(x, y)?.closest('.river-self, .center');
 }
 
-for (const event of ['pointermove', 'pointerup', 'pointercancel']) {
-  document.addEventListener(event, trackHandGesture, { passive: true });
+function cancelHandDrag() {
+  const gesture = handGesture;
+  if (!gesture) return;
+  gesture.button = null;
+  if (!gesture.ghost) return;
+  cancelAnimationFrame(gesture.frame);
+  gesture.ghost.remove();
+  gesture.ghost = null;
+  gesture.board.classList.remove('dragging-tile');
+  gesture.target?.classList.remove('drop-hover');
 }
+
+function discardTile(tile) {
+  const kind = riichiMode ? 'riichi' : 'discard';
+  if (room?.game?.options[kind]?.includes(tile)) action('act', { kind, tile });
+}
+
+document.addEventListener('pointermove', event => {
+  const gesture = handGesture;
+  if (!gesture || gesture.id !== event.pointerId) return;
+  const { clientX: x, clientY: y } = event;
+  if (!gesture.moved && Math.hypot(x - gesture.x, y - gesture.y) < 8) return;
+  gesture.moved = true;
+  if (!gesture.button?.isConnected || busy) return;
+  if (!gesture.ghost) {
+    const dx = Math.abs(x - gesture.x);
+    const dy = y - gesture.y;
+    if (event.pointerType !== 'mouse' && Math.abs(dy) <= dx) {
+      gesture.button = null;
+      return;
+    }
+    const rect = gesture.button.getBoundingClientRect();
+    const ghost = document.createElement('span');
+    ghost.className = `tile drag-tile${gesture.button.classList.contains('aka') ? ' aka' : ''}${gesture.button.classList.contains('dora-tile') ? ' dora-tile' : ''}`;
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.setProperty('--tile-width', `${rect.width}px`);
+    ghost.innerHTML = gesture.button.innerHTML;
+    gesture.ghost = ghost;
+    gesture.offsetX = Math.min(rect.width, Math.max(0, gesture.x - rect.left));
+    gesture.offsetY = Math.min(rect.height, Math.max(0, gesture.y - rect.top));
+    gesture.board = gesture.button.closest('.board');
+    gesture.board.classList.add('dragging-tile');
+    gesture.button.setPointerCapture(event.pointerId);
+    document.body.append(ghost);
+  }
+  gesture.clientX = x;
+  gesture.clientY = y;
+  if (gesture.frame) return;
+  gesture.frame = requestAnimationFrame(() => {
+    gesture.frame = 0;
+    const target = dropTarget(gesture.clientX, gesture.clientY);
+    if (target !== gesture.target) {
+      gesture.target?.classList.remove('drop-hover');
+      target?.classList.add('drop-hover');
+      gesture.target = target;
+    }
+    gesture.ghost.style.transform = `translate3d(${gesture.clientX - gesture.offsetX}px, ${gesture.clientY - gesture.offsetY}px, 0)`;
+  });
+}, { passive: true });
+
+document.addEventListener('pointerup', event => {
+  const gesture = handGesture;
+  if (!gesture || gesture.id !== event.pointerId) return;
+  if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) >= 8) gesture.moved = true;
+  const dropped = gesture.ghost && gesture.button.isConnected && gesture.phase === room?.game?.phase
+    && dropTarget(event.clientX, event.clientY);
+  const value = gesture.button?.dataset?.value;
+  cancelHandDrag();
+  if (dropped) {
+    if (preferences.sound && soundContext?.state !== 'running') unlockSound();
+    discardTile(value);
+  }
+}, { passive: true });
+
+document.addEventListener('pointercancel', event => {
+  if (handGesture?.id !== event.pointerId) return;
+  handGesture.moved = true;
+  cancelHandDrag();
+}, { passive: true });
+window.addEventListener('blur', cancelHandDrag);
 
 document.addEventListener('click', event => {
   const gesture = handGesture;
@@ -699,7 +837,7 @@ document.addEventListener('click', event => {
       selection = { tile: value, index: Number(index) }; playSound('select'); render();
       break;
     case 'discard':
-      if (selection) action('act', { kind: riichiMode ? 'riichi' : 'discard', tile: selection.tile });
+      if (selection) discardTile(selection.tile);
       break;
     case 'choice':
       otherCallsOpen = false;

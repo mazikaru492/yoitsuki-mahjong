@@ -240,7 +240,6 @@ input::placeholder { color: #8a9b96; }
 .circles i {
   background: radial-gradient(circle, currentColor 0 24%, #f8edcf 27% 36%,
     currentColor 40% 54%, #f9eed2 57% 65%, currentColor 69% 83%, transparent 86%);
-  filter: drop-shadow(0 1px 0 #fff9e5);
 }
 .bamboo i {
   border-radius: 38%;
@@ -266,6 +265,24 @@ input::placeholder { color: #8a9b96; }
 .art-tile .tile:not(.back) {
   box-shadow: inset 0 2px 5px #fffef8, inset -3px -5px 8px #9c895a55,
     0 10px 0 #c2b18c, 0 21px 0 #28604c, 0 25px 0 1px #14312a;
+}
+
+.tile.dora-tile:not(.back) {
+  background: linear-gradient(150deg, #fffef4, #ffefb8 66%, #f8d784);
+  border-color: #f3ce64;
+  box-shadow: inset 0 0 0 1px #fff2c0, 0 0 5px #ffcb5e;
+}
+.table-result { display: contents; }
+.hand-tile:not(:disabled) { cursor: grab; touch-action: pan-x pinch-zoom; }
+.drag-tile { position: fixed; inset: 0 auto auto 0; z-index: 20; pointer-events: none; }
+.river-self:empty { min-width: min(100%, 90px); }
+.dragging-tile :is(.river-self, .center) {
+  outline: 2px dashed #f5ce79;
+  outline-offset: 2px;
+}
+.dragging-tile :is(.river-self, .center).drop-hover {
+  outline-style: solid;
+  background: #3c6d51;
 }
 
 /* Subtle material layers connect the lobby, controls, and table. */
@@ -649,6 +666,32 @@ body {
 
 @media (orientation: landscape) and (max-height: 350px) and (max-width: 535px) {
   .in-match .brand > span:last-child { display: none; }
+}
+
+.sanma .board {
+  grid-template-areas: 'left center right' '. self .' 'controls controls controls';
+  grid-template-rows: minmax(0, 1fr) auto auto;
+}
+.sanma .rivers {
+  grid-template-areas: 'left middle right' '. self .';
+  grid-template-rows: minmax(110px, 2fr) minmax(42px, 1fr);
+  min-height: 240px;
+}
+.north-count { color: #f5d588; font-size: .71rem; font-weight: 700; }
+
+@media (max-width: 620px) and (orientation: portrait) {
+  .sanma .rivers { min-height: 0; }
+}
+
+@media (orientation: landscape) and (max-height: 600px) {
+  .sanma .board {
+    grid-template-columns: minmax(0, 1fr) minmax(66px, .8fr) repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      'left . self right'
+      'left-river middle self-river right-river'
+      'controls controls controls controls';
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
 }
 
 .fullscreen-button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }

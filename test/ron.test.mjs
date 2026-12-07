@@ -13,8 +13,8 @@ const greenWait = 'm345p456s678z6661';
 const twoSidedWait = 'm23p234s456z55511';
 const baseTime = 1000;
 
-function fixture(layout, { draw = 'z1', next = [], last = false, actor = 0 } = {}) {
-  const players = tokens.map((token, id) => ({
+function fixture(layout, { draw = 'z1', next = [], last = false, actor = 0, playerCount = 4 } = {}) {
+  const players = tokens.slice(0, playerCount).map((token, id) => ({
     name: `Player ${id}`, key: createHash('sha256').update(token).digest('hex'), cpu: false,
   }));
   const game = startGame(players, 'south');
@@ -27,8 +27,8 @@ function fixture(layout, { draw = 'z1', next = [], last = false, actor = 0 } = {
     assert.notEqual(index, -1, `Fixture requires too many ${tile} tiles`);
     pool.splice(index, 1);
   }
-  const hands = Array.from({ length: 4 }, (_, wind) => {
-    const source = layout[wind] ?? (wind === actor ? ordinaryHand : null);
+  const hands = Array.from({ length: playerCount }, (_, wind) => {
+    const source = layout[wind] ?? (wind === actor ? (playerCount === 3 ? 'm19p147s147z12367' : ordinaryHand) : null);
     if (!source) return null;
     const hand = Majiang.Shoupai.fromString(source);
     if (wind === actor) hand.zimo(draw);
@@ -43,7 +43,7 @@ function fixture(layout, { draw = 'z1', next = [], last = false, actor = 0 } = {
   next.forEach(remove);
   // Fill unspecified seats from the remaining physical tiles without relying on a random shuffle.
   let sample = 0;
-  for (let wind = 0; wind < 4; wind++) {
+  for (let wind = 0; wind < playerCount; wind++) {
     if (hands[wind]) continue;
     const tiles = Array.from({ length: 13 }, () => pool.splice((sample += 19) % pool.length, 1)[0]);
     hands[wind] = new Majiang.Shoupai(tiles);
@@ -67,7 +67,7 @@ function act(room, id, kind, tile) {
 
 function passOthers(room, keep = []) {
   const phase = room.game.phase;
-  for (const id of [0, 1, 2, 3]) {
+  for (const id of room.players.keys()) {
     if (room.game.phase !== phase) break;
     if (!keep.includes(id) && choices(room.game, id).pass) act(room, id, 'pass');
   }
@@ -75,7 +75,7 @@ function passOthers(room, keep = []) {
 
 function finishResult(room) {
   const phase = room.game.phase;
-  for (const id of [0, 1, 2, 3]) {
+  for (const id of room.players.keys()) {
     if (room.game.phase !== phase) break;
     if (choices(room.game, id).next) act(room, id, 'next');
   }
@@ -96,6 +96,77 @@ function storeFor(room) {
 }
 
 const request = (store, id, op, options) => dispatch({ token: tokens[id], code, op, ...options }, store);
+
+test('sanma exposes north extraction and draws a replacement without discarding or revealing kan dora', () => {
+  const room = fixture({ 1: 'p123456s123789z1', 2: 'p234789s234678z2' }, { playerCount: 3, draw: 'z4', next: ['s9'] });
+  const wall = room.game.model.shan;
+  const remaining = wall.paishu;
+  const indicators = wall.baopai;
+  const before = publicGame(room.game, 0);
+  assert.equal(before.options.north, true);
+  act(room, 0, 'north');
+  passOthers(room);
+  const after = publicGame(room.game, 0);
+  assert.equal(after.status, 'babeizimo');
+  assert.equal(after.current, 0);
+  assert.equal(after.hand.drawn, 's9');
+  assert.equal(after.seats[0].north, 1);
+  assert.deepEqual(after.seats[0].river, []);
+  assert.deepEqual(after.dora, indicators);
+  assert.equal(after.remaining, remaining - 1);
+});
+
+test('sanma lets both opponents ron an exposed north and settles without counting it as extracted', () => {
+  const room = fixture({ 1: 'p123456s123789z4', 2: 'p234789s234678z4' }, { playerCount: 3, draw: 'z4' });
+  act(room, 0, 'north');
+  assert.equal(room.game._status, 'babei');
+  assert.deepEqual(publicGame(room.game, 1).options, { ron: true, pass: true });
+  assert.deepEqual(publicGame(room.game, 2).options, { ron: true, pass: true });
+  act(room, 2, 'ron');
+  act(room, 1, 'ron');
+  const first = publicGame(room.game, 1);
+  assert.equal(first.result.l, 1);
+  assert.equal(first.result.baojia, 0);
+  assert.equal(first.seats[0].north, 0);
+  assert(first.result.hupai.some(yaku => yaku.name === '槍北'));
+  finishResult(room);
+  const second = publicGame(room.game, 2);
+  assert.equal(second.result.l, 2);
+  assert.equal(second.scores.length, 3);
+  assert.equal(second.result.scoresAfter.reduce((sum, score) => sum + score, 0), 105000);
+});
+
+test('sanma keeps pon across the west-to-east turn boundary, with no chi or north extraction after pon', () => {
+  const room = fixture({ 0: 'm19p4556s147z1234', 1: 'p346789s234678z2' }, { playerCount: 3, actor: 2, draw: 'p5' });
+  act(room, 2, 'discard', 'p5_');
+  const call = choices(room.game, 0);
+  assert.equal(call.chi, undefined);
+  assert.ok(call.pon?.length);
+  act(room, 0, 'pon', call.pon[0]);
+  passOthers(room);
+  const view = publicGame(room.game, 0);
+  assert.equal(view.status, 'fulou');
+  assert.equal(view.current, 0);
+  assert.equal(view.hand.melds.length, 1);
+  assert.equal(view.options.north, undefined);
+});
+
+test('sanma scores tsumo loss, honba and extracted north including indicator bonuses', () => {
+  const game = startGame(Array.from({ length: 3 }, () => ({ name: '試験' })), 'east');
+  const { hule, hule_param } = Majiang.Util;
+  const hand = Majiang.Shoupai.fromString('m1199p1122s3344z11');
+  const params = { rule: game._rule, lizhi: 1, changbang: 1, lizhibang: 1 };
+  const child = hule(hand, null, hule_param({ ...params, menfeng: 1 }));
+  const parent = hule(hand, null, hule_param({ ...params, menfeng: 0 }));
+  assert.deepEqual(child.fenpei, [-3300, 6000, -1700]);
+  assert.deepEqual(parent.fenpei, [7600, -3300, -3300]);
+  const north = hule(hand, null, hule_param({ ...params, menfeng: 1, baopai: ['z3', 'm1'], beipai: 1 }));
+  assert.deepEqual(north.hupai.filter(yaku => ['ドラ', '抜きドラ'].includes(yaku.name)), [
+    { name: 'ドラ', fanshu: 3 }, { name: '抜きドラ', fanshu: 1 },
+  ]);
+  const ron = hule(hand.clone().dapai('z1_'), 'z1=', hule_param({ ...params, menfeng: 2 }));
+  assert.deepEqual(ron.fenpei, [-(ron.defen + 200), 0, ron.defen + 1200]);
+});
 
 test('discard → sync → ron → settlement works through dispatch and never exposes an opponent hand', async (t) => {
   t.mock.method(Date, 'now', () => baseTime);

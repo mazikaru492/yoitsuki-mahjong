@@ -307,6 +307,7 @@ function get_pre_hupai(hupai) {
     if (hupai.haidi == 2)   pre_hupai.push({ name: '河底撈魚', fanshu: 1 });
     if (hupai.lingshang)    pre_hupai.push({ name: '嶺上開花', fanshu: 1 });
     if (hupai.qianggang)    pre_hupai.push({ name: '槍槓', fanshu: 1 });
+    if (hupai.qiangbei)     pre_hupai.push({ name: '槍北', fanshu: 1 });
 
     if (hupai.tianhu == 1)  pre_hupai = [{ name: '天和', fanshu: '*' }];
     if (hupai.tianhu == 2)  pre_hupai = [{ name: '地和', fanshu: '*' }];
@@ -551,7 +552,7 @@ function get_hupai(mianzi, hudi, pre_hupai, post_hupai, rule) {
     return hupai;
 }
 
-function get_post_hupai(shoupai, rongpai, baopai, fubaopai) {
+function get_post_hupai(shoupai, rongpai, param) {
 
     let new_shoupai = shoupai.clone();
     if (rongpai) new_shoupai.zimo(rongpai);
@@ -559,19 +560,22 @@ function get_post_hupai(shoupai, rongpai, baopai, fubaopai) {
 
     let post_hupai = [];
 
-    let suitstr = paistr.match(/[mpsz][^mpsz,]*/g);
+    let suitstr = paistr.replace(/0/g,'5').match(/[mpsz][^mpsz,]*/g);
+    let beipai = param.beipai ?? 0;
 
-    let n_baopai = 0;
-    for (let p of baopai) {
-        p = Majiang.Shan.zhenbaopai(p);
-        const regexp = new RegExp(p[1],'g');
-        for (let m of suitstr) {
-            if (m[0] != p[0]) continue;
-            m = m.replace(/0/,'5');
-            let nn = m.match(regexp);
-            if (nn) n_baopai += nn.length;
+    function count_dora(indicators) {
+        let total = 0;
+        for (let p of indicators) {
+            p = Majiang.Shan.zhenbaopai(p, param.rule);
+            if (p == 'z4') total += beipai;
+            const regexp = new RegExp(p[1],'g');
+            for (let m of suitstr) {
+                if (m[0] == p[0]) total += m.match(regexp)?.length ?? 0;
+            }
         }
+        return total;
     }
+    let n_baopai = count_dora(param.baopai);
     if (n_baopai) post_hupai.push({ name: 'ドラ', fanshu: n_baopai });
 
     let n_hongpai = 0;
@@ -579,18 +583,9 @@ function get_post_hupai(shoupai, rongpai, baopai, fubaopai) {
     if (nn) n_hongpai = nn.length;
     if (n_hongpai) post_hupai.push({ name: '赤ドラ', fanshu: n_hongpai });
 
-    let n_fubaopai = 0;
-    for (let p of fubaopai || []) {
-        p = Majiang.Shan.zhenbaopai(p);
-        const regexp = new RegExp(p[1],'g');
-        for (let m of suitstr) {
-            if (m[0] != p[0]) continue;
-            m = m.replace(/0/,'5');
-            let nn = m.match(regexp);
-            if (nn) n_fubaopai += nn.length;
-        }
-    }
+    let n_fubaopai = count_dora(param.fubaopai || []);
     if (n_fubaopai) post_hupai.push({ name: '裏ドラ', fanshu: n_fubaopai });
+    if (beipai) post_hupai.push({ name: '抜きドラ', fanshu: beipai });
 
     return post_hupai;
 }
@@ -626,8 +621,10 @@ function get_defen(fu, hupai, rongpai, param) {
                     : Math.min(fu << (2 + fanshu), 2000);
     }
 
-    let fenpei  = [ 0, 0, 0, 0 ];
+    let seats = param.rule['対局人数'] ?? 4;
+    let fenpei  = Array(seats).fill(0);
     let chang = param.jicun.changbang;
+    let honba = chang * (seats - 1) * 100;
     let lizhi = param.jicun.lizhibang;
 
     if (baojia2 != null) {
@@ -644,25 +641,25 @@ function get_defen(fu, hupai, rongpai, param) {
                     ? baojia2
                     : (menfeng + { '+': 1, '=': 2, '-': 3}[rongpai[2]]) % 4;
         defen  = Math.ceil(base * (menfeng == 0 ? 6 : 4) / 100) * 100;
-        fenpei[menfeng] += defen + chang * 300 + lizhi * 1000;
-        fenpei[baojia]  -= defen + chang * 300;
+        fenpei[menfeng] += defen + honba + lizhi * 1000;
+        fenpei[baojia]  -= defen + honba;
     }
     else {
         let zhuangjia = Math.ceil(base * 2 / 100) * 100;
         let sanjia    = Math.ceil(base     / 100) * 100;
         if (menfeng == 0) {
-            defen = zhuangjia * 3;
-            for (let l = 0; l < 4; l++) {
+            defen = zhuangjia * (seats - 1);
+            for (let l = 0; l < seats; l++) {
                 if (l == menfeng)
-                        fenpei[l] += defen     + chang * 300 + lizhi * 1000;
+                        fenpei[l] += defen     + honba + lizhi * 1000;
                 else    fenpei[l] -= zhuangjia + chang * 100;
             }
         }
         else {
-            defen = zhuangjia + sanjia * 2;
-            for (let l = 0; l < 4; l++) {
+            defen = zhuangjia + sanjia * (seats - 2);
+            for (let l = 0; l < seats; l++) {
                 if (l == menfeng)
-                        fenpei[l] += defen     + chang * 300 + lizhi * 1000;
+                        fenpei[l] += defen     + honba + lizhi * 1000;
                 else if (l == 0)
                         fenpei[l] -= zhuangjia + chang * 100;
                 else    fenpei[l] -= sanjia    + chang * 100;
@@ -690,8 +687,7 @@ function hule(shoupai, rongpai, param) {
     let max;
 
     let pre_hupai  = get_pre_hupai(param.hupai);
-    let post_hupai = get_post_hupai(shoupai, rongpai,
-                                    param.baopai, param.fubaopai);
+    let post_hupai = get_post_hupai(shoupai, rongpai, param);
 
     for (let mianzi of hule_mianzi(shoupai, rongpai)) {
 
@@ -719,12 +715,14 @@ function hule_param(param = {}) {
             lizhi:      param.lizhi      ?? 0,
             yifa:       param.yifa       ?? false,
             qianggang:  param.qianggang  ?? false,
+            qiangbei:   param.qiangbei   ?? false,
             lingshang:  param.lingshang  ?? false,
             haidi:      param.haidi      ?? 0,
             tianhu:     param.tianhu     ?? 0
         },
         baopai:         param.baopai   ? [].concat(param.baopai)   : [],
         fubaopai:       param.fubaopai ? [].concat(param.fubaopai) : null,
+        beipai:         param.beipai ?? 0,
         jicun: {
             changbang:  param.changbang  ?? 0,
             lizhibang:  param.lizhibang  ?? 0

@@ -34,11 +34,13 @@ function roomView(room, id) {
 
 async function createRoom(store, body, token) {
   if (!['east', 'south'].includes(body.mode)) throw new RoomError(400, '対局形式を選択してください。');
+  const playerCount = body.playerCount === undefined ? 4 : body.playerCount;
+  if (playerCount !== 3 && playerCount !== 4) throw new RoomError(400, '対局人数を選択してください。');
   const player = newPlayer(body.name, token);
   for (let attempt = 0; attempt < 4; attempt++) {
     const room = {
       code: roomCode(), version: 1, mode: body.mode, host: 0, cpuAllowed: body.cpu === true,
-      players: [player, null, null, null], game: null, deadline: null, phaseAt: null,
+      players: [player, ...Array(playerCount - 1).fill(null)], game: null, deadline: null, phaseAt: null,
     };
     if (await store.write(room.code, room)) return roomView(room, 0);
   }
@@ -67,7 +69,7 @@ function mutate(room, body, key, receivedAt, now) {
   if (body.op === 'start') {
     if (room.host !== id) throw new RoomError(403, '部屋主だけが対局を開始できます。');
     if (room.game) return { id, changed };
-    if (!room.cpuAllowed && room.players.some(player => !player)) throw new RoomError(409, '4人揃うと対局できます。');
+    if (!room.cpuAllowed && room.players.some(player => !player)) throw new RoomError(409, `${room.players.length}人揃うと対局できます。`);
     room.players = room.players.map((player, index) => player || { name: `CPU ${index + 1}`, cpu: true });
     room.game = startGame(room.players, room.mode);
     room.phaseAt = now;
@@ -111,6 +113,9 @@ export async function dispatch(body, store = roomStore()) {
       if (!await store.write(body.code, room, snapshot.etag)) continue;
     }
     if (left) return { left: true };
+    if (body.op === 'sync' && body.knownVersion === room.version) {
+      return { unchanged: true, serverTime: Date.now(), deadline: room.deadline };
+    }
     const view = roomView(room, id);
     return actionStatus ? { ...view, actionStatus } : view;
   }
